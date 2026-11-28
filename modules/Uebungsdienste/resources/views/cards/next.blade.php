@@ -14,5 +14,8 @@
         @if($service->location || $service->place_id)<x-place-info :place="$service->place" :location="$service->location" class="text-sm text-gray-500" />@endif
         @if($service->dress_code_ids)<x-dress-codes :ids="$service->dress_code_ids" class="text-sm text-gray-500" />@endif
     @endif
+    @if($rsvp ?? null)
+        <p class="mt-2 text-sm {{ $rsvp['open'] ? 'font-semibold text-fw-red' : 'text-gray-700' }}" data-service-rsvp>{{ $rsvp['label'] }}</p>
+    @endif
     <div class="mt-auto flex justify-end pt-3"><x-countdown :at="$service->period()[0] ?? \Illuminate\Support\Carbon::parse($service->date->toDateString(), 'Europe/Berlin')" :all-day="! $service->starts_at" /></div>
 </{{ $tag }}>

@@ -9,6 +9,7 @@ use App\Services\HoursRegistry;
 use App\Services\ModuleRegistry;
 use App\Services\MonitorRegistry;
 use App\Services\ParentRegistry;
+use App\Services\RsvpRegistry;
 use App\Services\SearchRegistry;
 use App\Support\ModuleNav;
 use Illuminate\Console\Scheduling\Schedule;
@@ -135,12 +136,16 @@ class KalenderServiceProvider extends ServiceProvider
             ])->render() : null;
         }, everyone: true);
 
-        // Start page, on top: the Rückmeldungen of the coming 30 days – open ones to answer right there, the rest with their state
+        // Start page, on top: the open Rückmeldungen of the coming 30 days, to answer right there. Given
+        // answers are not listed; the state stands on the cards "Nächster Termin" / "Nächster Übungsdienst"
         app(DashboardRegistry::class)->register('kalender', 'rsvp', function (User $user) {
-            $rows = Rsvp::forUser($user);
+            $open = Rsvp::open(Rsvp::forUser($user));
 
-            return $rows->isEmpty() ? null : view('kalender::cards.rsvp', ['rows' => $rows, 'open' => Rsvp::open($rows)->count()])->render();
+            return $open->isEmpty() ? null : view('kalender::cards.rsvp', ['rows' => $open])->render();
         }, DashboardRegistry::TOP);
+
+        // The own Rückmeldung to a Termin for other modules' cards (Übungsdienste: "Nächster Übungsdienst")
+        app(RsvpRegistry::class)->provide('kalender', fn (int $eventId, User $user) => Rsvp::status($eventId, $user));
 
         // Start page: Terminabfragen the Kamerad has not answered yet
         app(DashboardRegistry::class)->register('kalender', 'polls', function (User $user) {

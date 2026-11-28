@@ -38,6 +38,27 @@ final class Rsvp
         return $rows->filter(fn ($row) => $row['response']?->status === null)->values();
     }
 
+    /**
+     * The own state for one Termin with Rückmeldung, as the start page cards show it; null without
+     * Rückmeldung, when cancelled or when the Kamerad is not on it
+     *
+     * @return ?array{label: string, open: bool}
+     */
+    public static function status(int $eventId, User $user): ?array
+    {
+        $event = Event::find($eventId);
+        if (! $event || ! $event->rsvp || $event->isCancelled() || ! app(EventService::class)->mayRespond($event, $user)) {
+            return null;
+        }
+        $response = Response::where('event_id', $event->id)->where('user_id', $user->id)->first();
+
+        return match (true) {
+            $response?->status !== null => ['label' => 'Deine Rückmeldung: '.$response->label().($response->guardian_status ? ' (Eltern)' : ''), 'open' => false],
+            $event->acceptsResponses() => ['label' => 'Bitte Rückmeldung geben', 'open' => true],
+            default => ['label' => 'Rückmeldung geschlossen', 'open' => false],
+        };
+    }
+
     public static function openCount(User $user): int
     {
         return self::open(self::forUser($user))->count();

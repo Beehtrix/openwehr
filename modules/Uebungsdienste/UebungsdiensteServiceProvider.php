@@ -7,6 +7,7 @@ use App\Services\AnnualReportRegistry;
 use App\Services\DashboardRegistry;
 use App\Services\ModuleRegistry;
 use App\Services\MonitorRegistry;
+use App\Services\RsvpRegistry;
 use App\Services\SearchRegistry;
 use App\Support\ModuleNav;
 use Illuminate\Console\Scheduling\Schedule;
@@ -88,7 +89,9 @@ class UebungsdiensteServiceProvider extends ServiceProvider
 
             // In several Abteilungen (or seeing the whole plan): for whom the Dienst is
             return $next ? view('uebungsdienste::cards.next', ['service' => $next, 'planner' => $planner,
-                'withAudience' => $planner || $user->groups()->count() > 1])->render() : null;
+                'withAudience' => $planner || $user->groups()->count() > 1,
+                // The own Rückmeldung to the Dienst's Kalender Termin (from the Kalender, through the core registry)
+                'rsvp' => app(RsvpRegistry::class)->status($next->event_id, $user)])->render() : null;
         }, everyone: true);
 
         // Jahresbericht: how many Übungsdienste were planned (the topics stay in the plan)

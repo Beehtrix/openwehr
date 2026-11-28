@@ -22,6 +22,7 @@ use App\Services\OrganizationSettings;
 use App\Services\ParentRegistry;
 use App\Services\PersonnelFileRegistry;
 use App\Services\PushService;
+use App\Services\RsvpRegistry;
 use App\Services\ScanRegistry;
 use App\Services\SearchRegistry;
 use App\Services\SystemStatus;
@@ -68,6 +69,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(MonitorRegistry::class);
         $this->app->singleton(SearchRegistry::class);
         $this->app->singleton(AlarmRegistry::class);
+        $this->app->singleton(RsvpRegistry::class);
     }
 
     public function boot(): void
