@@ -137,6 +137,32 @@
                             @endif
                         @endif
                     </div>
+                    {{-- Rückmeldungen to the Dienst's Termin: the counts, a tap opens the names (planners, Vorstand, admins, Betreuer) --}}
+                    @if($answers = $responses[$service->id] ?? null)
+                        <details class="mt-2 md:col-span-5 md:mt-0 text-sm" wire:ignore.self wire:key="rsvp-{{ $service->id }}">
+                            <summary class="cursor-pointer select-none text-fw-navy">Rückmeldungen: {{ count($answers['yes']) }} zugesagt · {{ count($answers['no']) }} abgesagt{{ $answers['maybe'] ? ' · '.count($answers['maybe']).' vielleicht' : '' }} · {{ count($answers['open']) }} offen</summary>
+                            <div class="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                @foreach(['yes' => 'Zugesagt', 'no' => 'Abgesagt', 'maybe' => 'Vielleicht'] as $key => $title)
+                                    <div>
+                                        <p class="font-medium text-gray-700">{{ $title }}</p>
+                                        <ul class="text-gray-600">
+                                            @forelse($answers[$key] as $row)
+                                                <li>{{ $row['name'] }}@if($row['parents']) <span class="text-xs text-gray-500">(Eltern{{ $row['own'] ? ', selbst: '.$row['own'] : '' }})</span>@endif @if($row['comment'])<span class="text-gray-400">– {{ $row['comment'] }}</span>@endif</li>
+                                            @empty
+                                                <li class="text-gray-400">–</li>
+                                            @endforelse
+                                        </ul>
+                                    </div>
+                                @endforeach
+                                <div>
+                                    <p class="font-medium text-gray-700">Noch keine Antwort</p>
+                                    <ul class="text-gray-500">
+                                        @forelse($answers['open'] as $name)<li>{{ $name }}</li>@empty<li class="text-gray-400">–</li>@endforelse
+                                    </ul>
+                                </div>
+                            </div>
+                        </details>
+                    @endif
                 </div>
             @empty
                 <p class="px-4 py-6 text-sm text-gray-500">

@@ -146,6 +146,7 @@ class KalenderServiceProvider extends ServiceProvider
 
         // The own Rückmeldung to a Termin for other modules' cards (Übungsdienste: "Nächster Übungsdienst")
         app(RsvpRegistry::class)->provide('kalender', fn (int $eventId, User $user) => Rsvp::status($eventId, $user));
+        app(RsvpRegistry::class)->provideResponses('kalender', fn (int $eventId) => Rsvp::responses($eventId));
 
         // Start page: Terminabfragen the Kamerad has not answered yet
         app(DashboardRegistry::class)->register('kalender', 'polls', function (User $user) {
