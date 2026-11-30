@@ -215,6 +215,14 @@ class User extends Authenticatable implements FilamentUser
         return $ids !== [] && $this->functions()->whereIn('member_functions.id', $ids)->exists();
     }
 
+    /** Holds a Betreuer function (MemberFunction::BETREUER_PATTERNS, incl. sub-functions) */
+    public function isBetreuer(): bool
+    {
+        $ids = MemberFunction::betreuerIds();
+
+        return $ids !== [] && $this->functions()->whereIn('member_functions.id', $ids)->exists();
+    }
+
     /**
      * Abteilungen whose Übungsdienste this Kamerad joins as a guest, e.g. a Jugendlicher from 16 at the
      * Einsatzabteilung (App\Services\AgeTransitions). Not a membership: modules and lists keep groups().

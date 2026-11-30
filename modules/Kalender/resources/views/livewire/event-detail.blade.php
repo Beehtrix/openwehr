@@ -79,6 +79,7 @@
                     {{ $summary['missing'] > 0 ? 'Es fehlen noch '.$summary['missing'].' von mindestens '.$event->min_participants.' Zusagen.' : 'Mindestbesetzung von '.$event->min_participants.' erreicht.' }}
                 </p>
             @endif
+            @if($names)
             <div class="mb-3"></div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                 @foreach(['yes' => 'Zugesagt', 'maybe' => 'Vielleicht', 'no' => 'Abgesagt'] as $key => $title)
@@ -96,6 +97,9 @@
                     </div>
                 @endif
             </div>
+            @else
+                <p class="mt-1 text-xs text-gray-500">Wer zu- oder abgesagt hat, sehen bei Terminen der Jugendabteilung nur die Betreuer und die Terminverwaltung.</p>
+            @endif
         </div>
     @endif
 

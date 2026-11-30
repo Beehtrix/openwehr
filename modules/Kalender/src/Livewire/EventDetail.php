@@ -111,6 +111,8 @@ class EventDetail extends Component
             'responses' => $responses,
             'summary' => $this->event->rsvp ? $events->summary($this->event) : null,
             'manager' => $manager,
+            // Names of who answered what; for Jugendtermine only Verwalter, admins and Betreuer (EventPolicy)
+            'names' => $user->can('viewResponses', $this->event),
             'recorder' => $recorder,
             'attendance' => $attendance->appliesTo($this->event) && $this->event->hasStarted() && $recorder ? [
                 'mayClose' => $user->can('closeAttendance', $this->event),
