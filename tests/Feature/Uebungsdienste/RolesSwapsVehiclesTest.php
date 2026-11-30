@@ -168,7 +168,7 @@ test('the Vorstand swaps topic and responsible people of two Dienste in one go; 
     expect(fn () => $this->plan->exchange($this->hanna, $first, $second))->toThrow(ValidationException::class);
 });
 
-test('the Vorstand plans everything, Betreuer their own Abteilung, planners without ticks their own Abteilungen', function () {
+test('the Vorstand plans everything, the Jugendwart the Jugendfeuerwehr, Betreuer only read; planners without ticks their own Abteilungen', function () {
     $vorstand = MemberFunction::create(['name' => 'Vorstand']);
     $betreuerFn = MemberFunction::create(['name' => 'Betreuer']);
     $vera = User::factory()->create(['name' => 'Vera Vorstand']);
@@ -178,14 +178,59 @@ test('the Vorstand plans everything, Betreuer their own Abteilung, planners with
     $ben->moduleAccess()->create(['module' => 'uebungsdienste']);
     $ben->functions()->attach($betreuerFn);
     $ben->groups()->attach($this->jf);
+    $this->jugendwart->groups()->attach($this->jf);
 
     // Vorstand: the whole plan, also the whole Wehr
     expect(ServicePlan::canPlan($vera))->toBeTrue()->and(ServicePlan::scopeOf($vera))->toBe([])
         ->and(ServicePlan::ownerOptions($vera))->toHaveKey('');
     $wehr = $this->plan->add($vera, '2027-03-16', '19:00', 'Wache');
 
-    // Betreuer without the role: only the Jugendfeuerwehr
-    expect(ServicePlan::canPlan($ben))->toBeTrue()->and(ServicePlan::ownerOptions($ben))->toBe([$this->jf->id => 'Jugendfeuerwehr']);
+    // The Jugendwart (role, own Abteilung) plans the Jugendfeuerwehr
+    expect(ServicePlan::ownerOptions($this->jugendwart))->toBe([$this->jf->id => 'Jugendfeuerwehr']);
+    $jf = $this->plan->add($this->jugendwart, '2027-03-19', '18:00', 'Wache', ['owner_group_id' => $this->jf->id]);
+    $this->plan->setTopic($jf, 'Knoten und Stiche', $this->jugendwart);
+    $this->plan->addResponsible($jf, $this->jugendwart, $this->jugendwart);
+
+    // Betreuer without the role: read the Dienste of their Abteilung with topic and responsible people, change nothing
+    expect(ServicePlan::canPlan($ben))->toBeFalse()->and(ServicePlan::canExchange($ben))->toBeFalse()
+        ->and(ServicePlan::mayEdit($ben, $jf))->toBeFalse()->and(ServicePlan::ownerOptions($ben))->toBe([])
+        ->and(ServicePlan::visibleTo($ben)->pluck('id')->all())->toContain($jf->id)
+        ->and(fn () => $this->plan->add($ben, '2027-03-20', '18:00', 'Wache', ['owner_group_id' => $this->jf->id]))->toThrow(ValidationException::class)
+        ->and(fn () => $this->plan->setTopic($jf, 'Anders', $ben))->toThrow(ValidationException::class)
+        ->and(fn () => $this->plan->delete($ben, $jf))->toThrow(ValidationException::class);
+    Livewire::actingAs($ben)->test(Planner::class)->assertSee('Knoten und Stiche')->assertSee('Jana Jugendwart')
+        ->assertDontSee('Übungsdienst anlegen')->assertDontSee('Thema eintragen')
+        ->call('saveTopic', $jf->id, 'Anders')->assertHasErrors('plan');
+    expect($jf->fresh()->topic)->toBe('Knoten und Stiche');
+    $this->actingAs($ben)->get(route('uebungsdienste.create'))->assertForbidden();
+    $this->actingAs($ben)->get(route('uebungsdienste.edit', $jf))->assertForbidden();
+
+    // A Betreuer who is no planner does not widen a planner's Abteilungen either
+    $this->jugendwart->functions()->attach($betreuerFn);
+    $this->jugendwart->groups()->attach($this->aktive);
+    $this->plan->setScope($this->admin, $this->jugendwart, [$this->jf->id]);
+    expect(ServicePlan::scopeOf($this->jugendwart))->toBe([$this->jf->id]);
+
+    // A planner without ticks: their own Abteilung; without any Abteilung: everything
+    $this->planer->groups()->attach($this->aktive);
+    expect(ServicePlan::scopeOf($this->planer))->toBe([$this->aktive->id])->and(ServicePlan::mayEdit($this->planer, $wehr))->toBeFalse();
+    $this->planer->groups()->detach();
+    expect(ServicePlan::scopeOf($this->planer))->toBe([]);
+});
+
+test('admins can let Betreuer plan the Dienste of their own Abteilungen again', function () {
+    $betreuerFn = MemberFunction::create(['name' => 'Betreuerin Jugendfeuerwehr']);
+    $ben = User::factory()->create(['name' => 'Ben Betreuer']);
+    $ben->moduleAccess()->create(['module' => 'uebungsdienste']);
+    $ben->functions()->attach($betreuerFn);
+    $ben->groups()->attach($this->jf);
+    $wehr = $this->plan->add($this->admin, '2027-03-16', '19:00', 'Wache');
+
+    expect(ServicePlan::betreuerMayPlan())->toBeFalse()->and(ServicePlan::canPlan($ben))->toBeFalse();
+    Livewire::actingAs($this->admin)->test(Planners::class)->assertSee('Betreuer dürfen planen')
+        ->set('betreuerPlan', true)->assertSee('Betreuer planen jetzt');
+    expect(ServicePlan::betreuerMayPlan())->toBeTrue()
+        ->and(ServicePlan::canPlan($ben))->toBeTrue()->and(ServicePlan::ownerOptions($ben))->toBe([$this->jf->id => 'Jugendfeuerwehr']);
     $jf = $this->plan->add($ben, '2027-03-19', '18:00', 'Wache', ['owner_group_id' => $this->jf->id]);
     expect(ServicePlan::mayEdit($ben, $jf))->toBeTrue()->and(ServicePlan::mayEdit($ben, $wehr))->toBeFalse()
         ->and(fn () => $this->plan->add($ben, '2027-03-20', '18:00', 'Wache'))->toThrow(ValidationException::class);
@@ -193,8 +238,8 @@ test('the Vorstand plans everything, Betreuer their own Abteilung, planners with
     $ben->groups()->detach();
     expect(ServicePlan::canPlan($ben))->toBeFalse();
 
-    // A planner without ticks: their own Abteilung; without any Abteilung: everything
-    $this->planer->groups()->attach($this->aktive);
-    expect(ServicePlan::scopeOf($this->planer))->toBe([$this->aktive->id])->and(ServicePlan::mayEdit($this->planer, $wehr))->toBeFalse();
-    expect(ServicePlan::scopeOf($this->jugendwart))->toBe([]);
+    // Only admins switch it
+    expect(fn () => $this->plan->setBetreuerMayPlan($this->jugendwart, false))->toThrow(ValidationException::class);
+    Livewire::actingAs($this->admin)->test(Planners::class)->assertSet('betreuerPlan', true)->set('betreuerPlan', false);
+    expect(ServicePlan::betreuerMayPlan())->toBeFalse();
 });

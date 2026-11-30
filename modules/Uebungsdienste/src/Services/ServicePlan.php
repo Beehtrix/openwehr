@@ -6,6 +6,7 @@ use App\Models\DressCode;
 use App\Models\Group;
 use App\Models\MemberFunction;
 use App\Models\Place;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\VehicleBookingRegistry;
 use Illuminate\Database\Eloquent\Builder;
@@ -23,10 +24,11 @@ use Modules\Uebungsdienste\src\Notifications\SwapRequestedNotification;
 use Throwable;
 
 /**
- * Changes to the Übungsdienstplan. Admins and the Vorstand (everything), Übungsdienstplaner (role; the
- * Abteilungen in ud_scopes, otherwise their own) and Betreuer (their own Abteilungen) create, change and delete Dienste, set topic and responsible people and
- * book the vehicles a Dienst needs. Everyone else with access swaps Dienste: the other responsible
- * Kamerad is asked and agrees or declines.
+ * Changes to the Übungsdienstplan. Admins and the Vorstand (everything) and Übungsdienstplaner (role; the
+ * Abteilungen in ud_scopes, otherwise their own – e.g. the Jugendwart for the Jugendfeuerwehr) create, change and
+ * delete Dienste, set topic and responsible people and book the vehicles a Dienst needs. Betreuer only read the
+ * Dienste of their Abteilungen, unless an admin lets them plan (BETREUER_SETTING). Everyone else with access swaps
+ * Dienste: the other responsible Kamerad is asked and agrees or declines.
  */
 class ServicePlan
 {
@@ -35,6 +37,9 @@ class ServicePlan
     public const ROLE = 'übungsdienstplaner';
 
     public const MAX_SERIES = 60;
+
+    /** Setting: Betreuer plan the Dienste of their own Abteilungen ('1') or only read them (default) */
+    public const BETREUER_SETTING = 'uebungsdienste.betreuer_plan';
 
     /** Vehicles are booked this long before the start and after the end */
     public const VEHICLE_BUFFER_MINUTES = 30;
@@ -45,8 +50,8 @@ class ServicePlan
     // ─── who may do what ─────────────────────────────────────────────────────
 
     /**
-     * Who plans: admins, the Vorstand (whole plan), Übungsdienstplaner (role) and Betreuer – holders of a Funktion
-     * named like "Betreuer" (incl. sub-functions) who belong to an Abteilung, for that Abteilung.
+     * Who plans: admins, the Vorstand (whole plan) and Übungsdienstplaner (role). Betreuer – holders of a Funktion
+     * named like "Betreuer" (incl. sub-functions) who belong to an Abteilung – only while betreuerMayPlan() is on.
      */
     public static function canPlan(User $user): bool
     {
@@ -60,10 +65,29 @@ class ServicePlan
             return false;
         }
 
-        return $user->hasModuleRole(self::MODULE, self::ROLE) || $user->isVorstand() || (self::isBetreuer($user) && self::ownGroups($user) !== []);
+        return $user->hasModuleRole(self::MODULE, self::ROLE) || $user->isVorstand() || (self::plansAsBetreuer($user) && self::ownGroups($user) !== []);
     }
 
-    /** Funktionen whose holders plan for their own Abteilungen, e.g. the Betreuer of the Jugendfeuerwehr */
+    /** Whether Betreuer plan the Dienste of their own Abteilungen (off by default: the Jugendwart plans, Betreuer read) */
+    public static function betreuerMayPlan(): bool
+    {
+        return Setting::get(self::BETREUER_SETTING, '0') === '1';
+    }
+
+    public function setBetreuerMayPlan(User $by, bool $on): void
+    {
+        if (! $by->is_admin) {
+            throw ValidationException::withMessages(['scope' => 'Das dürfen nur Admins.']);
+        }
+        Setting::set(self::BETREUER_SETTING, $on ? '1' : '0');
+    }
+
+    private static function plansAsBetreuer(User $user): bool
+    {
+        return self::betreuerMayPlan() && self::isBetreuer($user);
+    }
+
+    /** Funktionen whose holders read (or, with BETREUER_SETTING, plan) the Dienste of their own Abteilungen */
     public const BETREUER_PATTERNS = MemberFunction::BETREUER_PATTERNS;
 
     public static function isBetreuer(User $user): bool
@@ -86,7 +110,7 @@ class ServicePlan
     /**
      * The Abteilungen $user plans for; [] = all (and the whole Wehr). Admins and the Vorstand: all.
      * Übungsdienstplaner: the Abteilungen an admin ticked, otherwise their own (none at all = all).
-     * Betreuer: their own Abteilungen (added to a planner's).
+     * Betreuer, only while betreuerMayPlan(): their own Abteilungen (added to a planner's).
      */
     public static function scopeOf(User $user): array
     {
@@ -100,10 +124,10 @@ class ServicePlan
                 return [];
             }
 
-            return array_values(array_unique([...$planner, ...(self::isBetreuer($user) ? $own : [])]));
+            return array_values(array_unique([...$planner, ...(self::plansAsBetreuer($user) ? $own : [])]));
         }
 
-        return self::isBetreuer($user) ? $own : [];
+        return self::plansAsBetreuer($user) ? $own : [];
     }
 
     /** Admins: which Abteilungen an Übungsdienstplaner plans for (none = all) */

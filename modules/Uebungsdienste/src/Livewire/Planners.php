@@ -16,6 +16,9 @@ class Planners extends Component
 
     public ?string $flash = null;
 
+    /** Betreuer plan the Dienste of their Abteilungen (otherwise they only read them) */
+    public bool $betreuerPlan = false;
+
     public function boot(): void
     {
         abort_unless(auth()->user()?->is_admin, 403);
@@ -23,6 +26,7 @@ class Planners extends Component
 
     public function mount(): void
     {
+        $this->betreuerPlan = ServicePlan::betreuerMayPlan();
         foreach ($this->planners() as $planner) {
             $this->scopes[$planner->id] = array_map('strval', ServicePlan::explicitScopeOf($planner));
         }
@@ -46,6 +50,12 @@ class Planners extends Component
             return;
         }
         $this->flash = 'Gespeichert.';
+    }
+
+    public function updatedBetreuerPlan(): void
+    {
+        app(ServicePlan::class)->setBetreuerMayPlan(auth()->user(), $this->betreuerPlan);
+        $this->flash = $this->betreuerPlan ? 'Betreuer planen jetzt die Dienste ihrer Abteilungen.' : 'Betreuer sehen die Dienste ihrer Abteilungen nur noch.';
     }
 
     public function render()
