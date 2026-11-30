@@ -16,7 +16,6 @@ openwehr (repo `roberteinsle/openwehr`, name always written in lowercase): a web
 - **Login:** magic link with code, no passkeys yet; Eltern-Login for guardians.
 - **Example people:** "Hanna Hydrant", "Bernd Blaulicht", Wehr "FF Musterstadt" instead of Erika Mustermann.
 - **Cloudflare Access:** not required – other Wehren run openwehr themselves; HANDBUCH recommends it for `/admin`.
-- Not yet done: the check of the frontend bundle for secrets (#34).
 
 ## Commands
 
@@ -31,6 +30,7 @@ composer test                  # config:clear + artisan test
 ./vendor/bin/phpstan analyse --memory-limit=2G   # Larastan level 5, enforced in CI; old findings in phpstan-baseline.neon (never add new code to it)
 composer audit && npm audit --omit=dev           # known vulnerabilities, enforced in CI
 npm run build                  # production assets
+scripts/check-bundle.sh        # after npm run build: no secrets in public/build (needs gitleaks), enforced in CI
 docker compose up --build      # full stack on :8080, mails go to storage/logs/laravel.log
 python3 scripts/build-wiki.py <dir> <version>   # GitHub wiki pages from HANDBUCH.md; copy into a clone of openwehr.wiki.git and push
 ```
@@ -167,7 +167,7 @@ UTC/`timestamptz`, shown in `Europe/Berlin` (standards): explicit `setTimezone('
 - No indexing: `public/robots.txt` disallows everything (AI crawlers named too) and the global middleware `App\Http\Middleware\NoIndex` sets `X-Robots-Tag` on every response; HTML layouts also carry `<meta name="robots" content="noindex, nofollow">`. The project page in `docs/` is the opposite: meant to be found.
 
 ## Security
-CI (`deploy.yml`, job "Security Checks", on every push and pull request): `composer audit`, `npm audit --omit=dev --audit-level=high`, Pint `--test`, Larastan (`phpstan.neon`, level 5, module migrations listed under `databaseMigrationsPath`) and Gitleaks; the image is scanned with Trivy (critical, fixed) before it is pushed. `security.yml` repeats the audits and scans `latest` weekly; `security-review.yml` runs Anthropic's Claude Code security review on pull requests when the secret `ANTHROPIC_API_KEY` is set; Dependabot (`.github/dependabot.yml`) proposes updates weekly. How the security rules of the standards are implemented here:
+CI (`deploy.yml`, job "Security Checks", on every push and pull request): `composer audit`, `npm audit --omit=dev --audit-level=high`, Pint `--test`, Larastan (`phpstan.neon`, level 5, module migrations listed under `databaseMigrationsPath`), Gitleaks and the bundle check (`npm run build`, then `scripts/check-bundle.sh`: no `VITE_` variable named like a secret in the sources, Gitleaks `dir` over `public/build`; gitleaks binary pinned by version and SHA-256 in the workflow); the image is scanned with Trivy (critical, fixed) before it is pushed. `security.yml` repeats the audits and scans `latest` weekly; `security-review.yml` runs Anthropic's Claude Code security review on pull requests when the secret `ANTHROPIC_API_KEY` is set; Dependabot (`.github/dependabot.yml`) proposes updates weekly. How the security rules of the standards are implemented here:
 - Serve stored uploads only through `App\Support\FileResponse::make($bytes, $filename)` (type by extension, inline only for PDF/images, sandbox CSP); validate uploads by extension (`FileResponse::allowedExtensions()`), never trust `getMimeType()` for serving.
 - CSV exports use `App\Support\Csv::put()` instead of `fputcsv()` (formula injection).
 - Outbound requests to user-entered URLs go through `App\Support\SafeUrl::get()` (public IPs only, pinned, redirects re-checked); tests resolve hosts via `SafeUrl::resolveUsing()` (set in `tests/Pest.php`).
