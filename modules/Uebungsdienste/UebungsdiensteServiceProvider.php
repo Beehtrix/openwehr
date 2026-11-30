@@ -76,7 +76,7 @@ class UebungsdiensteServiceProvider extends ServiceProvider
             provider: self::class,
             route: 'uebungsdienste.index',
             // Vorstand incl. its sub-functions, and admins; anyone else only after a confirmation
-            // Betreuer plan the Dienste of their Abteilung, e.g. the Jugendfeuerwehr
+            // Betreuer read the Dienste of their Abteilung, e.g. the Jugendfeuerwehr (planning only with ServicePlan::BETREUER_SETTING)
             audience: fn (User $user) => $user->isVorstand() || $user->hasModuleRole('uebungsdienste', ServicePlan::ROLE) || ServicePlan::isBetreuer($user),
             audienceLabel: 'Vorstand und Betreuer',
         );
