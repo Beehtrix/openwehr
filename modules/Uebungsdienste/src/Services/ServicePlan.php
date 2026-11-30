@@ -181,6 +181,24 @@ class ServicePlan
     }
 
     /**
+     * Who answered to the Termin of a Dienst, by name, right in the plan: whoever may change the Dienst (planners of its
+     * Abteilung, the Vorstand, admins) and the Betreuer of its Abteilung (owner or target group). Like the Kalender's rule
+     * for Jugendtermine, children, parents and other Kameraden don't see it here.
+     */
+    public static function mayViewResponses(User $user, Service $service): bool
+    {
+        if ($user->is_admin || self::mayEdit($user, $service)) {
+            return true;
+        }
+        if (! $user->is_active || ! self::isBetreuer($user)) {
+            return false;
+        }
+        $groups = array_filter([$service->owner_group_id, ...($service->group_ids ?? [])]);
+
+        return $groups !== [] && $user->groups()->whereIn('groups.id', $groups)->exists();
+    }
+
+    /**
      * The Dienste $user sees in the plan: everything for admins and planners without Abteilungen,
      * otherwise those of the whole Wehr and of the own Abteilungen (member or planner).
      */

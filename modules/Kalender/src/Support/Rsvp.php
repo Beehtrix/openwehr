@@ -59,6 +59,34 @@ final class Rsvp
         };
     }
 
+    /**
+     * Who answered what to one Termin with Rückmeldung (RsvpRegistry::responses); null without Rückmeldung or
+     * when cancelled. Names in alphabetical order; open = the audience without an answer.
+     *
+     * @return ?array{yes: list<array{name: string, comment: ?string, parents: bool, own: ?string}>, maybe: list<array{name: string, comment: ?string, parents: bool, own: ?string}>, no: list<array{name: string, comment: ?string, parents: bool, own: ?string}>, open: list<string>}
+     */
+    public static function responses(int $eventId): ?array
+    {
+        $event = Event::find($eventId);
+        if (! $event || ! $event->rsvp || $event->isCancelled()) {
+            return null;
+        }
+        $summary = app(EventService::class)->summary($event);
+        $rows = fn (Collection $responses) => $responses->sortBy(fn (Response $r) => $r->user?->name)->map(fn (Response $r) => [
+            'name' => (string) $r->user?->name,
+            'comment' => $r->comment,
+            'parents' => $r->guardian_status !== null,
+            'own' => $r->mismatch() ? Response::labelOf($r->own_status) : null,
+        ])->values()->all();
+
+        return [
+            'yes' => $rows($summary['yes']),
+            'maybe' => $rows($summary['maybe']),
+            'no' => $rows($summary['no']),
+            'open' => $summary['open']->pluck('name')->sort()->values()->all(),
+        ];
+    }
+
     public static function openCount(User $user): int
     {
         return self::open(self::forUser($user))->count();

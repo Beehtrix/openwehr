@@ -3,6 +3,7 @@
 namespace Modules\Uebungsdienste\src\Livewire;
 
 use App\Models\User;
+use App\Services\RsvpRegistry;
 use App\Services\VehicleBookingRegistry;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -16,7 +17,8 @@ use Modules\Uebungsdienste\src\Services\ServicePlan;
  * The Übungsdienstplan of a year: the next Dienst on top, the coming ones below (past ones on
  * request). Admins and Übungsdienstplaner change topic and responsible people right in the list (and
  * date, time, place on their own page); everyone else with access swaps their Dienst with another
- * responsible Kamerad, who has to agree. Waiting swaps are shown to everyone.
+ * responsible Kamerad, who has to agree. Waiting swaps are shown to everyone. Planners, Vorstand, admins and
+ * Betreuer see who answered to a Dienst's Termin (Rückmeldungen, via the core RsvpRegistry).
  */
 class Planner extends Component
 {
@@ -130,8 +132,14 @@ class Planner extends Component
         $swaps = Swap::with(['requester', 'targetUser', 'service', 'targetService'])->where('status', 'pending')
             ->where(fn ($q) => $q->whereIn('service_id', $all->pluck('id'))->orWhereIn('target_service_id', $all->pluck('id')))->get();
 
+        $services = $this->showPast ? $all : $all->diff($past)->values();
+        $rsvp = app(RsvpRegistry::class);
+
         return view('uebungsdienste::livewire.planner', [
-            'services' => $this->showPast ? $all : $all->diff($past)->values(),
+            'services' => $services,
+            // Who answered to the Dienst's Termin, for planners, Vorstand, admins and the Betreuer of its Abteilung
+            'responses' => $services->filter(fn (Service $s) => $s->rsvp && $s->event_id && ServicePlan::mayViewResponses($user, $s))
+                ->mapWithKeys(fn (Service $s) => [$s->id => $rsvp->responses($s->event_id)])->filter()->all(),
             'pastCount' => $past->count(),
             'years' => $years,
             'next' => $plan->next($user),
