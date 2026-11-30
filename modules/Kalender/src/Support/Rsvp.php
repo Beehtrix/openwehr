@@ -72,8 +72,9 @@ final class Rsvp
             return null;
         }
         $summary = app(EventService::class)->summary($event);
-        $rows = fn (Collection $responses) => $responses->sortBy(fn (Response $r) => $r->user?->name)->map(fn (Response $r) => [
-            'name' => (string) $r->user?->name,
+        $name = fn (Response $r) => $r->user instanceof User ? $r->user->name : '';
+        $rows = fn (Collection $responses) => $responses->sortBy($name)->map(fn (Response $r) => [
+            'name' => $name($r),
             'comment' => $r->comment,
             'parents' => $r->guardian_status !== null,
             'own' => $r->mismatch() ? Response::labelOf($r->own_status) : null,
