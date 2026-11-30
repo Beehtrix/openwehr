@@ -33,10 +33,10 @@ class RsvpRegistry
 
     /**
      * Who answered what to a Termin with Rückmeldung; null without one, when cancelled or while the providing
-     * module is off. Holds names: callers show it only to whom their own rules allow.
+     * module is off. Holds names: callers show it only to whom their own rules allow. Each answer row has name,
+     * comment, parents (the Erziehungsberechtigten answered, theirs counts) and own (the child's differing answer).
      *
-     * @return ?array{yes: list<array{name: string, comment: ?string, parents: bool, own: ?string}>, maybe: list<array{name: string, comment: ?string, parents: bool, own: ?string}>, no: list<array{name: string, comment: ?string, parents: bool, own: ?string}>, open: list<string>}
-     *                  parents = the Erziehungsberechtigten answered (theirs counts); own = the child's differing own answer
+     * @return ?array{yes: list<array<string, mixed>>, maybe: list<array<string, mixed>>, no: list<array<string, mixed>>, open: list<string>}
      */
     public function responses(?int $eventId): ?array
     {
