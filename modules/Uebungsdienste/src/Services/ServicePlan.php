@@ -64,17 +64,11 @@ class ServicePlan
     }
 
     /** Funktionen whose holders plan for their own Abteilungen, e.g. the Betreuer of the Jugendfeuerwehr */
-    public const BETREUER_PATTERNS = ['betreuer'];
+    public const BETREUER_PATTERNS = MemberFunction::BETREUER_PATTERNS;
 
     public static function isBetreuer(User $user): bool
     {
-        $ids = MemberFunction::where(function ($q) {
-            foreach (self::BETREUER_PATTERNS as $pattern) {
-                $q->orWhereRaw('lower(name) like ?', ['%'.$pattern.'%']);
-            }
-        })->pluck('id')->all();
-
-        return $ids !== [] && $user->functions()->whereIn('member_functions.id', MemberFunction::idsWithChildren($ids))->exists();
+        return $user->isBetreuer();
     }
 
     /** @return list<int> */

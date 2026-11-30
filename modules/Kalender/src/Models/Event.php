@@ -149,6 +149,12 @@ class Event extends Model
         return $names === [] ? null : implode(', ', $names);
     }
 
+    /** @return list<int> the Jugendabteilungen (groups.is_youth) among the target groups */
+    public function youthGroupIds(): array
+    {
+        return $this->groups->where('is_youth', true)->pluck('id')->map(fn ($id) => (int) $id)->values()->all();
+    }
+
     /**
      * Whether the viewer needs to see for which Abteilung a Termin is: in more than one Abteilung (e.g.
      * Einsatzabteilung and Jugendfeuerwehr, where both have an "Übungsdienst") or seeing every Termin.
