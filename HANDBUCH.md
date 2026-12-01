@@ -944,7 +944,7 @@ Neue Versionen erscheinen unter [Releases](https://github.com/roberteinsle/openw
 
 **Wie oft?** Mindestens **monatlich**, und sofort, wenn ein Release als **Sicherheitsupdate** gekennzeichnet ist. Wer „Watch → Custom → Releases“ beim Repository einschaltet, bekommt jede neue Version per Mail.
 
-Zurück auf die vorige Version geht genauso über den alten Tag. Die Datenbank wird dabei nicht zurückgedreht; macht ein Update Probleme, das Backup aus Schritt 1 einspielen.
+Zurück auf die vorige Version geht genauso über den alten Tag. Die Datenbank wird dabei nicht zurückgedreht; macht ein Update Probleme, das Backup aus Schritt 1 einspielen – wie das geht, steht unter [Aus dem Backup wiederherstellen](#10-aus-dem-backup-wiederherstellen).
 
 ### 9. Sicherungen im Blick behalten
 
@@ -956,7 +956,67 @@ Zurück auf die vorige Version geht genauso über den alten Tag. Die Datenbank w
 
 Damit openwehr das Alter des letzten Backups kennt (Admin → **Analyse** → Backups), lässt man den Backup-Job nach jedem Lauf die dort angezeigte **Webhook-Adresse** aufrufen (`curl -fsS -X POST <Adresse>`, bei Fehler mit `?status=failed`) – oder bestätigt die Prüfung dort von Hand mit „Heute geprüft“. Ist das letzte gemeldete Backup älter als 26 Stunden, bekommen die Admins morgens eine Mail.
 
-Einmal im Quartal ausprobieren, ob sich ein Datenbank-Backup wirklich einspielen lässt – am besten in eine zweite, leere Instanz.
+Einmal im Quartal ausprobieren, ob sich ein Datenbank-Backup wirklich einspielen lässt – am besten in eine zweite, leere Instanz (Checkliste unter [Aus dem Backup wiederherstellen](#10-aus-dem-backup-wiederherstellen)).
+
+### 10. Aus dem Backup wiederherstellen
+
+Alles, was openwehr speichert – auch Anhänge, Fotos, Belege und Profilbilder –, liegt in der Datenbank. Ein Datenbank-Backup reicht daher, um openwehr vollständig wiederherzustellen. Dazu gehört nur noch der **`APP_KEY`** aus den Umgebungsvariablen: Ohne denselben Schlüssel lassen sich verschlüsselte Daten (z. B. Verbandbuch, hinterlegte Zugangsdaten und Schlüssel) nicht mehr lesen. Den `APP_KEY` deshalb zusätzlich an einem sicheren Ort außerhalb des Servers aufbewahren, z. B. im Passwort-Manager der Wehr.
+
+**Wichtig vorab:** Beim Einspielen wird die Datenbank vollständig durch den Stand des Backups ersetzt. Alles, was seit dem Backup eingetragen wurde, ist danach weg. Die Kameraden darüber informieren, damit sie Buchungen oder Rückmeldungen der letzten Stunden noch einmal eintragen.
+
+**Wann welcher Weg?**
+
+| Lage | Vorgehen |
+|---|---|
+| Ein Update macht Probleme | Schritte unten **mit** Zurücksetzen des Tags (Rollback) |
+| Daten versehentlich gelöscht oder kaputt | Schritte unten, Tag bleibt wie er ist |
+| ganzer Server weg oder Coolify startet nicht mehr | im UpCloud-Hub beim Server → **Backups** die letzte Sicherung des ganzen Servers wiederherstellen; danach prüfen, ob die App läuft, und notfalls die Datenbank wie unten einspielen |
+
+**Schritt für Schritt** (Beispiel: Datenbank und Benutzer heißen `openwehr` wie in Schritt 5):
+
+1. **App anhalten:** In Coolify bei der App **Stop** klicken. So schreibt während der Wiederherstellung niemand etwas, und keine Datenbank-Änderungen laufen dazwischen.
+2. **Backup-Datei holen:** In Coolify bei der Datenbank → **Backups** stehen alle Sicherungen mit Datum; die gewünschte herunterladen (liegen die Sicherungen im S3-Speicher, dort herunterladen). Bei einem Problem nach einem Update ist das die Sicherung von **vor** dem Update (Schritt 8, Punkt 1). Coolify sichert im Custom-Format von PostgreSQL, die Datei endet meist auf `.dmp`; eine Datei auf `.gz` vorher mit `gunzip` entpacken.
+3. **Datei auf den Server kopieren** (auf dem eigenen Rechner):
+   ```bash
+   scp openwehr-backup.dmp root@<IP-des-Servers>:/root/
+   ```
+4. **Datenbank-Container finden** (per SSH auf dem Server). Sein Name ist der interne Hostname aus Schritt 5:
+   ```bash
+   docker ps --format '{{.Names}}  {{.Image}}' | grep postgres
+   ```
+5. **Datenbank leeren und neu anlegen.** Das ist nötig, damit keine Tabellen einer neueren Version übrig bleiben:
+   ```bash
+   docker exec -i <Container> psql -U openwehr -d postgres -c 'DROP DATABASE openwehr WITH (FORCE);' -c 'CREATE DATABASE openwehr OWNER openwehr;'
+   ```
+6. **Backup einspielen:**
+   ```bash
+   docker cp /root/openwehr-backup.dmp <Container>:/tmp/openwehr-backup.dmp
+   docker exec -i <Container> pg_restore -U openwehr -d openwehr --no-owner --exit-on-error /tmp/openwehr-backup.dmp
+   docker exec -i <Container> rm /tmp/openwehr-backup.dmp
+   ```
+   Ohne Ausgabe ist alles gut. Bei einer Fehlermeldung nicht weitermachen, sondern die Meldung notieren und Hilfe holen (z. B. ein [Issue](https://github.com/roberteinsle/openwehr/issues) ohne persönliche Daten). Eine `.sql`-Datei spielt man stattdessen mit `docker exec -i <Container> psql -U openwehr -d openwehr < openwehr-backup.sql` ein.
+7. **Nur bei einem Rollback:** bei der App den **Tag** auf die Version setzen, die vor dem Update lief (z. B. `v0.8.1`), und **Save**. Das Backup passt nur zu dieser Version – die neuere Version würde die Datenbank beim Start sofort wieder umbauen.
+8. **App starten:** **Deploy** (bzw. **Redeploy**) klicken und warten, bis der Status *Running (healthy)* zeigt.
+9. **Prüfen:** anmelden, im Admin-Bereich die Version oben hinter dem Titel ansehen und stichprobenartig die zuletzt eingetragenen Daten (z. B. die letzten Buchungen) kontrollieren.
+
+Neuere Coolify-Versionen bieten bei der Datenbank auch einen Bereich zum Hochladen und Einspielen eines Backups. Der Weg über die Konsole oben funktioniert unabhängig von der Coolify-Version und räumt die Datenbank vorher vollständig leer.
+
+**Quartalsprobe in einer zweiten Instanz.** Einmal im Quartal ein Backup in eine zweite, leere Instanz einspielen – nur so weiß man, dass es im Ernstfall klappt. Die Probe-Instanz enthält echte Daten der Kameraden: Sie bekommt keine Mails nach draußen und wird danach wieder gelöscht.
+
+1. In Coolify im selben Projekt eine zweite **PostgreSQL**-Datenbank anlegen (wie Schritt 5, ohne Backup-Zeitplan).
+2. Das letzte nächtliche Backup wie oben (Punkte 2 bis 6) in **diese** Datenbank einspielen – Container-Name genau prüfen, damit nicht die echte Datenbank geleert wird.
+3. Damit die Probe keine Push-Nachrichten auf die Handys der Kameraden schickt, die gespeicherten Geräte entfernen:
+   ```bash
+   docker exec -i <Probe-Container> psql -U openwehr -d openwehr -c 'DELETE FROM push_subscriptions;'
+   ```
+4. Eine zweite App anlegen (wie Schritt 6) mit **demselben Tag** wie die echte App, einer eigenen Adresse (z. B. `https://openwehr-probe.ff-musterstadt.de`), `DB_HOST` der Probe-Datenbank, **demselben `APP_KEY`**, `MAIL_MAILER=log` und leerem `DISPLAY_TOKEN`. Dann **Deploy**.
+5. Prüfen und abhaken:
+   - [ ] **Anmeldung:** Login mit der eigenen Adresse; der Link steht wegen `MAIL_MAILER=log` in den **Logs** der Probe-App in Coolify.
+   - [ ] **Version:** Im Admin-Bereich steht dieselbe Version wie in der echten Instanz.
+   - [ ] **Daten vollständig:** Anzahl der Kameraden stimmt; die letzten Buchungen, Termine oder Einsatzberichte vom Vortag sind da.
+   - [ ] **Anhänge:** ein Anhang (z. B. an einer Mitteilung oder ein Fahrzeug-Dokument) und ein Profilbild lassen sich öffnen.
+   - [ ] **Verschlüsselte Daten:** Ist unter Admin → Einstellungen → Dienste ein Schlüssel hinterlegt, klappt „Google Maps testen“ bzw. „OpenRouter testen“; wer das Verbandbuch nutzt, öffnet einen Eintrag. Unter Admin → Analyse steht kein neuer Fehler `DecryptException`. Klappt das nicht, stimmt der `APP_KEY` nicht.
+6. **Aufräumen:** Probe-App und Probe-Datenbank in Coolify löschen (bei der Ressource → **Delete**, Volumes mit löschen), die Backup-Datei auf dem eigenen Rechner und unter `/root/` auf dem Server ebenfalls. Datum der Probe notieren.
 
 ## Konfiguration
 
