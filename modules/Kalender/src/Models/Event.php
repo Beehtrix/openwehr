@@ -84,6 +84,18 @@ class Event extends Model
         return $this->belongsToMany(MemberFunction::class, 'kal_event_function', 'event_id', 'function_id');
     }
 
+    /** "Eltern der Abteilung": the parents (guardians) of the children in these Abteilungen, answering for themselves */
+    public function parentGroups(): BelongsToMany
+    {
+        return $this->belongsToMany(Group::class, 'kal_event_parent_group', 'event_id', 'group_id');
+    }
+
+    /** @return HasMany<ParentResponse, $this> */
+    public function parentResponses(): HasMany
+    {
+        return $this->hasMany(ParentResponse::class, 'event_id');
+    }
+
     /** Kameraden invited individually */
     public function invitees(): BelongsToMany
     {
@@ -115,6 +127,12 @@ class Event extends Model
         return $user->canManageKalender() ? $query : Audience::scope($query, $user, events: true);
     }
 
+    /** Termine for the parents of the child's Abteilungen (Eltern-Bereich, parent Kalender-Abo) */
+    public function scopeForParentsOf(Builder $query, User $child): Builder
+    {
+        return $query->whereNull('source_id')->whereHas('parentGroups', fn ($g) => $g->whereIn('groups.id', $child->groups()->pluck('groups.id')));
+    }
+
     public function scopePublic(Builder $query): Builder
     {
         return $query->where('is_public', true)->whereNull('cancelled_at');
@@ -141,10 +159,13 @@ class Event extends Model
         return EventType::labelOf($this->type);
     }
 
-    /** "Jugendfeuerwehr" or "Einsatzabteilung, Jugendfeuerwehr" (Abteilungen, then Funktionen); null when it is for everyone */
+    /** "Jugendfeuerwehr" or "Einsatzabteilung, Jugendfeuerwehr" (Abteilungen, Funktionen, then "Eltern: …"); null when it is for everyone */
     public function audienceLabel(): ?string
     {
         $names = [...$this->groups->pluck('name')->all(), ...$this->functions->pluck('name')->all()];
+        if ($this->parentGroups->isNotEmpty()) {
+            $names[] = 'Eltern: '.$this->parentGroups->pluck('name')->implode(', ');
+        }
 
         return $names === [] ? null : implode(', ', $names);
     }

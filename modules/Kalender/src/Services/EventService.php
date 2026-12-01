@@ -4,6 +4,8 @@ namespace Modules\Kalender\src\Services;
 
 use App\Models\Guardian;
 use App\Models\User;
+use App\Services\MagicLinkService;
+use App\Support\Audience as CoreAudience;
 use App\Support\Csv;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Notifications\Notification;
@@ -13,11 +15,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Kalender\src\Models\Event;
+use Modules\Kalender\src\Models\ParentResponse;
 use Modules\Kalender\src\Models\Response;
 use Modules\Kalender\src\Notifications\EventCancelledNotification;
 use Modules\Kalender\src\Notifications\EventChangedNotification;
 use Modules\Kalender\src\Notifications\EventCreatedNotification;
 use Modules\Kalender\src\Notifications\GuardianCopyNotification;
+use Modules\Kalender\src\Notifications\ParentEventNotification;
 use Modules\Kalender\src\Notifications\RsvpReminderNotification;
 use Modules\Kalender\src\Support\Audience;
 use Throwable;
@@ -35,9 +39,10 @@ class EventService
      * @param  array{freq: string, until: Carbon}|null  $repeat
      * @param  int[]  $userIds  Kameraden invited individually
      * @param  int[]  $functionIds  Funktionen of the target group
+     * @param  int[]  $parentGroupIds  "Eltern der Abteilung": the parents of these Abteilungen
      * @return Collection<int, Event> the created events in order
      */
-    public function create(array $data, array $groupIds, ?User $by, ?array $repeat = null, bool $notify = false, array $userIds = [], array $functionIds = []): Collection
+    public function create(array $data, array $groupIds, ?User $by, ?array $repeat = null, bool $notify = false, array $userIds = [], array $functionIds = [], array $parentGroupIds = []): Collection
     {
         $this->assertTimes($data['starts_at'], $data['ends_at']);
         $occurrences = $this->occurrences($data['starts_at'], $repeat);
@@ -45,8 +50,8 @@ class EventService
         $duration = $data['starts_at']->diffInSeconds($data['ends_at']);
         $deadlineBefore = isset($data['rsvp_deadline']) ? $data['rsvp_deadline']->diffInSeconds($data['starts_at'], false) : null;
 
-        $events = DB::transaction(function () use ($data, $groupIds, $userIds, $functionIds, $by, $occurrences, $seriesId, $duration, $deadlineBefore) {
-            return collect($occurrences)->map(function (Carbon $start) use ($data, $groupIds, $userIds, $functionIds, $by, $seriesId, $duration, $deadlineBefore) {
+        $events = DB::transaction(function () use ($data, $groupIds, $userIds, $functionIds, $parentGroupIds, $by, $occurrences, $seriesId, $duration, $deadlineBefore) {
+            return collect($occurrences)->map(function (Carbon $start) use ($data, $groupIds, $userIds, $functionIds, $parentGroupIds, $by, $seriesId, $duration, $deadlineBefore) {
                 $event = Event::create([
                     ...$data,
                     'starts_at' => $start->copy()->utc(),
@@ -59,6 +64,7 @@ class EventService
                 $event->groups()->sync($groupIds);
                 $event->invitees()->sync($userIds);
                 $event->functions()->sync($functionIds);
+                $event->parentGroups()->sync($parentGroupIds);
                 // Who puts the Termin in takes part: already zugesagt (can be changed like any answer)
                 if (($data['rsvp'] ?? false) && $by) {
                     Response::create(['event_id' => $event->id, 'user_id' => $by->id, 'status' => 'yes', 'set_by' => $by->id]);
@@ -75,37 +81,42 @@ class EventService
         return $events;
     }
 
-    /** Mails the target group about a new event (or series) */
+    /** Mails the target group about a new event (or series), and the parents when it is for them */
     public function announce(Event $event, ?User $by, int $count = 1): void
     {
-        $this->notify($this->audience($event)->reject(fn (User $u) => $by && $u->is($by)), new EventCreatedNotification($event, $count), $event);
+        $notification = new EventCreatedNotification($event, $count);
+        $this->notify($this->audience($event)->reject(fn (User $u) => $by && $u->is($by)), $notification, $event);
+        $this->notifyParents($this->parentAudience($event), $notification, $event);
     }
 
     /**
      * Saves changes to one event. With $following, title, type, place, description, Rückmeldung and
      * audience also go to the later events of the same repetition; times only change for this one.
      */
-    public function update(Event $event, array $data, array $groupIds, bool $following = false, array $userIds = [], ?array $functionIds = null, ?User $by = null, bool $notify = false): void
+    public function update(Event $event, array $data, array $groupIds, bool $following = false, array $userIds = [], ?array $functionIds = null, ?User $by = null, bool $notify = false, ?array $parentGroupIds = null): void
     {
         $this->assertTimes($data['starts_at'], $data['ends_at']);
-        // Callers that don't know Funktionen keep the ones set
+        // Callers that don't know Funktionen or parents keep the ones set
         $functionIds ??= $event->functions()->pluck('member_functions.id')->all();
+        $parentGroupIds ??= $event->parentGroups()->pluck('groups.id')->all();
         [$oldTime, $oldLocation] = [$event->timeLabel(), (string) $event->location];
 
-        DB::transaction(function () use ($event, $data, $groupIds, $userIds, $functionIds, $following) {
+        DB::transaction(function () use ($event, $data, $groupIds, $userIds, $functionIds, $parentGroupIds, $following) {
             $event->update([...$data, 'starts_at' => $data['starts_at']->copy()->utc(), 'ends_at' => $data['ends_at']->copy()->utc()]);
             $event->groups()->sync($groupIds);
             $event->invitees()->sync($userIds);
             $event->functions()->sync($functionIds);
+            $event->parentGroups()->sync($parentGroupIds);
 
             if ($following && $event->series_id) {
                 $shared = collect($data)->only(['title', 'type', 'location', 'place_id', 'dress_code_ids', 'description', 'rsvp', 'min_participants', 'is_public'])->all();
                 Event::where('series_id', $event->series_id)->where('starts_at', '>', $event->starts_at)->get()
-                    ->each(function (Event $later) use ($shared, $groupIds, $userIds, $functionIds) {
+                    ->each(function (Event $later) use ($shared, $groupIds, $userIds, $functionIds, $parentGroupIds) {
                         $later->update($shared);
                         $later->groups()->sync($groupIds);
                         $later->invitees()->sync($userIds);
                         $later->functions()->sync($functionIds);
+                        $later->parentGroups()->sync($parentGroupIds);
                     });
             }
         });
@@ -125,7 +136,17 @@ class EventService
         }
 
         $people = $everyone ? $this->audience($event) : $this->committed($event);
-        $this->notify($people->reject(fn (User $u) => $by && $u->is($by)), new EventChangedNotification($event, $oldTime, $oldLocation), $event);
+        $notification = new EventChangedNotification($event, $oldTime, $oldLocation);
+        $this->notify($people->reject(fn (User $u) => $by && $u->is($by)), $notification, $event);
+        $this->notifyParents($everyone ? $this->parentAudience($event) : $this->committedParents($event), $notification, $event);
+    }
+
+    /** The parents of the target who said yes or maybe */
+    private function committedParents(Event $event): Collection
+    {
+        $hashes = $event->parentResponses()->whereIn('status', ['yes', 'maybe'])->pluck('parent_hash')->all();
+
+        return $this->parentAudience($event)->filter(fn (Guardian $g) => in_array(CoreAudience::parentHash((string) $g->email), $hashes, true))->values();
     }
 
     /** Who said yes or maybe and is still invited */
@@ -144,7 +165,9 @@ class EventService
 
         $affected = $event->responses()->whereIn('status', ['yes', 'maybe'])->with('user')->get()
             ->pluck('user')->filter()->reject(fn (User $u) => $by && $u->is($by));
-        $this->notify($affected, new EventCancelledNotification($event), $event);
+        $notification = new EventCancelledNotification($event);
+        $this->notify($affected, $notification, $event);
+        $this->notifyParents($this->committedParents($event), $notification, $event);
     }
 
     /** Takes place after all: everyone who had said yes or maybe hears it */
@@ -153,7 +176,9 @@ class EventService
         $event->update(['cancelled_at' => null]);
 
         if (! $event->ends_at->isPast()) {
-            $this->notify($this->committed($event)->reject(fn (User $u) => $by && $u->is($by)), new EventChangedNotification($event, reinstated: true), $event);
+            $notification = new EventChangedNotification($event, reinstated: true);
+            $this->notify($this->committed($event)->reject(fn (User $u) => $by && $u->is($by)), $notification, $event);
+            $this->notifyParents($this->committedParents($event), $notification, $event);
         }
     }
 
@@ -231,7 +256,76 @@ class EventService
      */
     public function audience(Event $event): EloquentCollection
     {
-        return Audience::users($event->groups()->pluck('groups.id'), $event->functions()->pluck('member_functions.id'), $event->invitees()->pluck('users.id'), $event->type);
+        return Audience::users($event->groups()->pluck('groups.id'), $event->functions()->pluck('member_functions.id'), $event->invitees()->pluck('users.id'), $event->type,
+            parentsSet: $event->parentGroups()->exists());
+    }
+
+    /**
+     * "Eltern der Abteilung": one guardian row per parent address of the active children (with Kalender access)
+     * in the event's parent groups. They are no Kameraden and never count in the Kameraden figures.
+     *
+     * @return Collection<int, Guardian>
+     */
+    public function parentAudience(Event $event): Collection
+    {
+        return CoreAudience::parents($event->parentGroups()->pluck('groups.id'), 'kalender');
+    }
+
+    /** Whether the guardian (any row of the address) is one of the parents the event is for */
+    public function mayRespondAsParent(Event $event, Guardian $guardian): bool
+    {
+        return CoreAudience::isParentIn($guardian, $event->parentGroups()->pluck('groups.id'), 'kalender');
+    }
+
+    /**
+     * A parent answers for themselves (e.g. Elternabend), apart from any answer for the child. One answer per
+     * address; same rules as for Kameraden: until the start.
+     */
+    public function respondAsParent(Event $event, Guardian $guardian, string $status, ?string $comment = null): ParentResponse
+    {
+        if (! array_key_exists($status, Response::STATUSES)) {
+            throw ValidationException::withMessages(['status' => 'Ungültige Rückmeldung.']);
+        }
+        if (! $event->acceptsResponses()) {
+            throw ValidationException::withMessages(['status' => 'Für diesen Termin ist keine Rückmeldung (mehr) möglich.']);
+        }
+        if (! $this->mayRespondAsParent($event, $guardian)) {
+            throw ValidationException::withMessages(['status' => 'Dieser Termin ist nicht für dich.']);
+        }
+
+        return ParentResponse::updateOrCreate(['event_id' => $event->id, 'parent_hash' => CoreAudience::parentHash((string) $guardian->email)], [
+            'guardian_id' => $guardian->id,
+            'name' => $guardian->name,
+            'status' => $status,
+            'comment' => filled($comment) ? mb_substr(trim((string) $comment), 0, 500) : null,
+        ]);
+    }
+
+    /** The answer of the parent behind this guardian row (any row of the address) */
+    public function parentResponseOf(Event $event, Guardian $guardian): ?ParentResponse
+    {
+        return $event->parentResponses()->where('parent_hash', CoreAudience::parentHash((string) $guardian->email))->first();
+    }
+
+    /**
+     * The parents' own Rückmeldungen grouped, and who of them has not answered; null when the event is not for parents
+     *
+     * @return array{yes: Collection<int, ParentResponse>, maybe: Collection<int, ParentResponse>, no: Collection<int, ParentResponse>, open: Collection<int, Guardian>}|null
+     */
+    public function parentSummary(Event $event): ?array
+    {
+        if (! $event->parentGroups()->exists()) {
+            return null;
+        }
+        $responses = $event->parentResponses()->orderBy('name')->get();
+        $answered = $responses->pluck('parent_hash')->all();
+
+        return [
+            'yes' => $responses->where('status', 'yes')->values(),
+            'maybe' => $responses->where('status', 'maybe')->values(),
+            'no' => $responses->where('status', 'no')->values(),
+            'open' => $this->parentAudience($event)->reject(fn (Guardian $g) => in_array(CoreAudience::parentHash((string) $g->email), $answered, true))->values(),
+        ];
     }
 
     /** Rückmeldungen grouped, who of the audience has not answered yet, attendance and whether there are enough */
@@ -273,8 +367,12 @@ class EventService
 
             $event = Event::find($id);
             $open = $this->summary($event)['open'];
-            $this->notify($open, new RsvpReminderNotification($event), $event);
+            $notification = new RsvpReminderNotification($event);
+            $this->notify($open, $notification, $event);
             $sent += $open->count();
+            $openParents = $this->parentSummary($event)['open'] ?? collect();
+            $this->notifyParents($openParents, $notification, $event);
+            $sent += $openParents->count();
         }
 
         return $sent;
@@ -309,6 +407,29 @@ class EventService
         });
     }
 
+    /**
+     * The parents of the target and everyone of them who answered, by name, for CSV and print
+     *
+     * @return Collection<int, array{name: string, groups: string, status: string, comment: string}>
+     */
+    public function parentRows(Event $event): Collection
+    {
+        if (! $event->parentGroups()->exists()) {
+            return collect();
+        }
+        $responses = $event->parentResponses()->get()->keyBy('parent_hash');
+        $rows = $this->parentAudience($event)->map(function (Guardian $g) use ($responses) {
+            $response = $responses->pull(CoreAudience::parentHash((string) $g->email));
+            $children = Guardian::whereRaw('lower(email) = ?', [MagicLinkService::normalize((string) $g->email)])->with('user')->get()->pluck('user.name')->filter()->implode(', ');
+
+            return ['name' => $g->name, 'groups' => 'Eltern ('.$children.')', 'status' => $response?->label() ?? 'offen', 'comment' => $response->comment ?? ''];
+        });
+        // Answers of parents who are no longer in the target (e.g. the child left the Abteilung)
+        $rows = $rows->concat($responses->map(fn (ParentResponse $r) => ['name' => $r->name, 'groups' => 'Eltern', 'status' => $r->label(), 'comment' => (string) $r->comment]));
+
+        return $rows->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values();
+    }
+
     /** Participant list for the Terminverwalter, as CSV for Excel */
     public function participantsCsv(Event $event): string
     {
@@ -317,6 +438,10 @@ class EventService
         Csv::put($out, ['Name', 'Abteilungen', 'Rückmeldung', 'Kommentar', 'Eigene Rückmeldung', 'Rückmeldung Erziehungsberechtigte', 'Passt nicht zusammen', 'Anwesend'], ';');
         foreach ($this->participantRows($event) as $row) {
             Csv::put($out, [$row['user']->name, $row['groups'], $row['status'], $row['comment'], $row['own'], $row['guardian'], $row['mismatch'] ? 'ja' : '', $row['attended']], ';');
+        }
+        // "Eltern der Abteilung": the parents with their own answer, marked as Eltern
+        foreach ($this->parentRows($event) as $row) {
+            Csv::put($out, [$row['name'], $row['groups'], $row['status'], $row['comment'], '', '', '', ''], ';');
         }
         rewind($out);
 
@@ -377,6 +502,18 @@ class EventService
                         report($e);
                     }
                 });
+            }
+        });
+    }
+
+    /** To each parent ("Eltern der Abteilung"), with a signed link to answer for themselves */
+    private function notifyParents(Collection $guardians, Notification $notification, Event $event): void
+    {
+        $guardians->each(function (Guardian $guardian) use ($notification, $event) {
+            try {
+                $guardian->notify(new ParentEventNotification($notification, $event));
+            } catch (Throwable $e) {
+                report($e);
             }
         });
     }

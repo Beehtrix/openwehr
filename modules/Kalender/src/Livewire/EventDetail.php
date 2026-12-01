@@ -110,6 +110,9 @@ class EventDetail extends Component
                 : collect(),
             'responses' => $responses,
             'summary' => $this->event->rsvp ? $events->summary($this->event) : null,
+            // The parents' answers: Terminverwaltung, and the Betreuer when a Jugendabteilung is target group (EventPolicy::viewResponses)
+            'parentSummary' => $this->event->rsvp && ($manager || ($this->event->youthGroupIds() !== [] && $user->can('viewResponses', $this->event)))
+                ? $events->parentSummary($this->event) : null,
             'manager' => $manager,
             // Names of who answered what; for Jugendtermine only Verwalter, admins and Betreuer (EventPolicy)
             'names' => $user->can('viewResponses', $this->event),

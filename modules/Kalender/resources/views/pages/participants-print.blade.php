@@ -30,6 +30,9 @@
         @foreach($people as $row)
             <tr><td>{{ $row['user']->name }}</td><td>{{ $row['groups'] }}</td><td>{{ $row['status'] }}@if($row['guardian'])<br><small>Eltern: {{ $row['guardian'] }}@if($row['own']) · Kind: {{ $row['own'] }}@endif</small>@endif @if($row['mismatch'])<br><strong>passt nicht zusammen</strong>@endif</td><td>{{ $row['comment'] }}</td><td class="sign">{{ $row['attended'] }}</td></tr>
         @endforeach
+        @foreach($parents ?? [] as $row)
+            <tr><td>{{ $row['name'] }}</td><td>{{ $row['groups'] }}</td><td>{{ $row['status'] }}</td><td>{{ $row['comment'] }}</td><td class="sign"></td></tr>
+        @endforeach
     </table>
 </body>
 </html>

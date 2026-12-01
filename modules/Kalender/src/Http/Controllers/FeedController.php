@@ -36,7 +36,10 @@ class FeedController extends Controller
                     }
 
                     return $event;
-                })->sortBy('starts_at')->values();
+                })
+                // Termine for the parents themselves (e.g. Elternabend), once even with several children
+                ->concat($children->flatMap(fn (User $child) => Event::forParentsOf($child)->where('ends_at', '>', now()->subDays(90))->where('starts_at', '<', now()->addYear())->get()))
+                ->unique('id')->sortBy('starts_at')->values();
             // Parents can't open the Termin pages of the app: no links in the entries
             $body = $exporter->render($events, withLinks: false);
         }

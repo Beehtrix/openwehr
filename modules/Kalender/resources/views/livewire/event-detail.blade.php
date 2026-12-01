@@ -16,7 +16,7 @@
                     <p class="mt-1 text-xs text-gray-500">Kommt aus dem {{ \Modules\Kalender\src\Models\Event::MANAGED_BY[$event->managed_by] }} – Zeit, Ort, Kleidung und Zielgruppe werden dort gepflegt und hier übernommen.</p>
                 @endif
                 <p class="mt-1 text-xs text-gray-500">
-                    Für: {{ $event->groups->isEmpty() && $event->invitees->isEmpty() ? 'alle' : $event->groups->pluck('name')->concat($event->invitees->pluck('name'))->implode(', ') }}
+                    Für: {{ $event->groups->isEmpty() && $event->functions->isEmpty() && $event->invitees->isEmpty() && $event->parentGroups->isEmpty() ? 'alle' : $event->groups->pluck('name')->concat($event->functions->pluck('name'))->concat($event->invitees->pluck('name'))->concat($event->parentGroups->map(fn ($g) => 'Eltern '.$g->name))->implode(', ') }}
                     @if($event->is_public) · öffentlich @endif
                     @if($event->isExternal()) · aus „{{ $event->source?->name }}“ @endif
                     @if($event->series_id) · Teil einer Terminreihe @endif
@@ -99,6 +99,31 @@
             </div>
             @else
                 <p class="mt-1 text-xs text-gray-500">Wer zu- oder abgesagt hat, sehen bei Terminen der Jugendabteilung nur die Betreuer und die Terminverwaltung.</p>
+            @endif
+        </div>
+    @endif
+
+    @if($parentSummary)
+        {{-- "Eltern der Abteilung": the parents' own answers, apart from the Kameraden and never counted with them --}}
+        <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <h2 class="text-sm font-semibold text-gray-900">Rückmeldungen der Eltern: {{ $parentSummary['yes']->count() }} zugesagt · {{ $parentSummary['maybe']->count() }} vielleicht · {{ $parentSummary['no']->count() }} abgesagt · {{ $parentSummary['open']->count() }} offen</h2>
+            @if($names)
+                <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                    @foreach(['yes' => 'Zugesagt', 'maybe' => 'Vielleicht', 'no' => 'Abgesagt'] as $key => $title)
+                        @if($parentSummary[$key]->isNotEmpty())
+                            <div>
+                                <p class="font-medium text-gray-700">{{ $title }}</p>
+                                <ul class="text-gray-600">@foreach($parentSummary[$key] as $r)<li>{{ $r->name }}@if($r->comment) <span class="text-gray-400">– {{ $r->comment }}</span>@endif</li>@endforeach</ul>
+                            </div>
+                        @endif
+                    @endforeach
+                    @if($manager && $parentSummary['open']->isNotEmpty())
+                        <div>
+                            <p class="font-medium text-gray-700">Noch keine Antwort</p>
+                            <ul class="text-gray-500">@foreach($parentSummary['open'] as $g)<li>{{ $g->name }} <span class="text-gray-400">(Eltern von {{ $g->user?->name }})</span></li>@endforeach</ul>
+                        </div>
+                    @endif
+                </div>
             @endif
         </div>
     @endif

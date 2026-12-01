@@ -46,6 +46,27 @@ Route::match(['get', 'post'], '/kalender/rueckmeldung/{event}/{guardian}', funct
     ]);
 })->middleware(['signed', 'throttle:30,1'])->whereNumber(['event', 'guardian'])->name('kalender.guardian');
 
+// "Eltern der Abteilung": a parent answers for themselves (e.g. Elternabend) from the signed link in the mail.
+// GET only shows the page, the POST answers
+Route::match(['get', 'post'], '/kalender/eltern-rueckmeldung/{event}/{guardian}', function (Event $event, Guardian $guardian, EventService $events) {
+    abort_unless(app(ModuleRegistry::class)->isActive('kalender') && $events->mayRespondAsParent($event, $guardian), 404);
+    $error = null;
+    if (request()->isMethod('post')) {
+        try {
+            $events->respondAsParent($event, $guardian, (string) request('status'), request('comment'));
+            session()->flash('kalender-parent', 'Danke! Deine Rückmeldung ist gespeichert.');
+
+            return redirect()->to(request()->fullUrl());
+        } catch (ValidationException $e) {
+            $error = collect($e->errors())->flatten()->first();
+        }
+    }
+
+    return view('kalender::pages.parent-response', [
+        'event' => $event, 'guardian' => $guardian, 'error' => $error, 'response' => $events->parentResponseOf($event, $guardian),
+    ]);
+})->middleware(['signed', 'throttle:30,1'])->whereNumber(['event', 'guardian'])->name('kalender.parent-response');
+
 // Public events for the Wehr's website (iframe and iCal), no login
 Route::middleware('throttle:120,1')->group(function () {
     Route::get('/kalender/oeffentlich', [PublicCalendarController::class, 'page'])->name('kalender.public');
@@ -122,7 +143,7 @@ Route::prefix('kalender')->name('kalender.')
         ]))->whereNumber('event')->middleware('can:manage,event')->name('participants');
 
         Route::get('/termine/{event}/teilnehmer/druck', fn (Event $event, EventService $events) => view('kalender::pages.participants-print', [
-            'event' => $event, 'people' => $events->participantRows($event), 'summary' => $events->summary($event),
+            'event' => $event, 'people' => $events->participantRows($event), 'summary' => $events->summary($event), 'parents' => $events->parentRows($event),
         ]))->whereNumber('event')->middleware('can:manage,event')->name('participants.print');
 
         // Terminabfragen (like Doodle): everyone with access sees the ones meant for them

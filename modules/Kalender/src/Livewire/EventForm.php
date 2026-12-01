@@ -70,6 +70,9 @@ class EventForm extends Component
     /** @var array<int, string> Funktionen of the target group */
     public array $functionIds = [];
 
+    /** @var array<int, string> "Eltern der Abteilung": Abteilungen whose parents the Termin is for */
+    public array $parentGroupIds = [];
+
     public string $templateId = '';
 
     public string $templateName = '';
@@ -120,6 +123,7 @@ class EventForm extends Component
             $this->groupIds = $event->groups->pluck('id')->map(fn ($id) => (string) $id)->all();
             $this->inviteeIds = $event->invitees->pluck('id')->map(fn ($id) => (string) $id)->all();
             $this->functionIds = $event->functions->pluck('id')->map(fn ($id) => (string) $id)->all();
+            $this->parentGroupIds = $event->parentGroups->pluck('id')->map(fn ($id) => (string) $id)->all();
             $this->minParticipants = (string) ($event->min_participants ?? '');
             $this->isPublic = $event->is_public;
             $this->rsvp = $event->rsvp;
@@ -224,6 +228,7 @@ class EventForm extends Component
             'location' => (string) ($d['location'] ?? ''), 'partners' => (string) ($d['partners'] ?? ''), 'organizer' => (string) data_get($d, 'organizer', ''), 'description' => (string) ($d['description'] ?? ''), 'rsvp' => (bool) ($d['rsvp'] ?? false),
             'minParticipants' => (string) ($d['min_participants'] ?? ''), 'isPublic' => (bool) ($d['is_public'] ?? false),
             'groupIds' => array_map('strval', $d['group_ids'] ?? []), 'functionIds' => array_map('strval', $d['function_ids'] ?? []),
+            'parentGroupIds' => array_map('strval', (array) data_get($d, 'parent_group_ids', [])),
             'placeId' => isset($d['place_id']) && Place::whereKey($d['place_id'])->exists() ? (string) $d['place_id'] : '',
             'dressCodeIds' => array_map('strval', $d['dress_code_ids'] ?? []),
         ]);
@@ -264,6 +269,7 @@ class EventForm extends Component
                 ? (int) $until->diffInMinutes($from) : null,
             'min_participants' => filled($this->minParticipants) ? (int) $this->minParticipants : null, 'is_public' => $this->isPublic,
             'group_ids' => array_map('intval', $this->groupIds), 'function_ids' => array_map('intval', $this->functionIds),
+            'parent_group_ids' => array_map('intval', $this->parentGroupIds),
             'place_id' => filled($this->placeId) ? (int) $this->placeId : null, 'dress_code_ids' => array_map('intval', $this->dressCodeIds),
         ]]);
         $this->flash = 'Vorlage „'.trim($this->templateName).'“ gespeichert.';
@@ -298,6 +304,7 @@ class EventForm extends Component
             'groupIds.*' => ['exists:groups,id'],
             'inviteeIds.*' => ['exists:users,id'],
             'functionIds.*' => ['exists:member_functions,id'],
+            'parentGroupIds.*' => ['exists:groups,id'],
             'placeId' => ['nullable', 'exists:places,id'],
             'dressCodeIds.*' => ['exists:dress_codes,id'],
             'minParticipants' => ['nullable', 'integer', 'min:1', 'max:999'],
@@ -335,15 +342,16 @@ class EventForm extends Component
         $groups = array_map('intval', $this->groupIds);
         $invitees = array_map('intval', $this->inviteeIds);
         $functions = array_map('intval', $this->functionIds);
+        $parentGroups = array_map('intval', $this->parentGroupIds);
 
         try {
             if ($this->event) {
                 $data['rsvp_deadline'] = $data['rsvp_deadline']?->utc();
-                $events->update($this->event, $data, $groups, $this->applyToFollowing, $invitees, $functions, auth()->user(), $this->notify);
+                $events->update($this->event, $data, $groups, $this->applyToFollowing, $invitees, $functions, auth()->user(), $this->notify, $parentGroups);
                 $target = $this->event;
             } else {
                 $repeat = filled($this->repeat) ? ['freq' => $this->repeat, 'until' => $day($this->repeatUntil)] : null;
-                $target = $events->create($data, $groups, auth()->user(), $repeat, $this->notify, $invitees, $functions)->first();
+                $target = $events->create($data, $groups, auth()->user(), $repeat, $this->notify, $invitees, $functions, $parentGroups)->first();
             }
         } catch (ValidationException $e) {
             $this->addError($this->allDay ? 'endDate' : 'endsAt', collect($e->errors())->flatten()->first());
@@ -359,6 +367,10 @@ class EventForm extends Component
         return view('kalender::livewire.event-form', [
             'types' => Event::types($this->event?->type),
             'groups' => Group::orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
+            // "Eltern der Abteilung" only where a member has Erziehungsberechtigte (and the ones already chosen)
+            'parentGroups' => Group::where(fn ($q) => $q->whereHas('users', fn ($u) => $u->where('is_active', true)->has('guardians'))
+                ->orWhereIn('id', array_map('intval', $this->parentGroupIds)))
+                ->orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
             'people' => User::active()->orderBy('name')->get()->filter(fn (User $u) => $u->canUseModule('kalender'))->pluck('name', 'id'),
             'repeats' => EventService::REPEATS,
             'inSeries' => (bool) $this->event?->series_id,

@@ -88,6 +88,18 @@
             <p class="mt-1 text-xs text-gray-500">Mehrere mit Strg/Cmd. Ohne Abteilungen, Funktionen und Einladungen gilt der Termin für alle.</p>
         </div>
 
+        @if($parentGroups->isNotEmpty())
+            <div>
+                <p class="text-sm font-medium text-gray-700 mb-1">Eltern der Abteilung (zusätzlich, z. B. Elternabend)</p>
+                <div class="flex flex-wrap gap-3">
+                    @foreach($parentGroups as $id => $name)
+                        <label class="inline-flex items-center gap-1.5 text-sm text-gray-700"><input type="checkbox" value="{{ $id }}" wire:model="parentGroupIds" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Eltern {{ $name }}</label>
+                    @endforeach
+                </div>
+                <p class="mt-1 text-xs text-gray-500">Die Erziehungsberechtigten bekommen die Mail, sehen den Termin im Eltern-Bereich und antworten für sich selbst. Nur Eltern gewählt: Der Termin gilt für keine Kameraden.</p>
+            </div>
+        @endif
+
         <div class="rounded-xl bg-gray-50 p-3 space-y-2">
             <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" wire:model.live="rsvp" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Rückmeldung erwünscht (zusagen, absagen, vielleicht)</label>
             @if($rsvp)
