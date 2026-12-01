@@ -157,9 +157,18 @@ jobs:
       # Like a production container of that release: migrate on start, then data in it
       - name: Migrate and Seed with the Old Release
         working-directory: ${{ runner.temp }}/old
+        env:
+          PGPASSWORD: secret
         run: |
           APP_ENV=production php artisan migrate --force
+          # Older demo seeders upsert vehicles and groups by name, which has no unique index on a fresh
+          # database (fixed in later seeders); a temporary index lets them run unchanged
+          psql -h 127.0.0.1 -U openwehr -d openwehr_test -v ON_ERROR_STOP=1 \
+            -c 'CREATE UNIQUE INDEX upgrade_seed_vehicles ON vehicles (name)' \
+            -c 'CREATE UNIQUE INDEX upgrade_seed_groups ON groups (name)'
           APP_ENV=production php artisan db:seed --force
+          psql -h 127.0.0.1 -U openwehr -d openwehr_test -v ON_ERROR_STOP=1 \
+            -c 'DROP INDEX upgrade_seed_vehicles' -c 'DROP INDEX upgrade_seed_groups'
 
       - name: Install this Commit
         run: |
