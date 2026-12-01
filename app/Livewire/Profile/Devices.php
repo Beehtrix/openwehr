@@ -5,7 +5,6 @@ namespace App\Livewire\Profile;
 use App\Models\User;
 use App\Services\DeviceSessions;
 use App\Services\Impersonation;
-use Illuminate\Auth\SessionGuard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
 use Livewire\Component;
@@ -22,10 +21,9 @@ class Devices extends Component
         $ended = $sessions->endOthers($user, session()->getId());
 
         // The remember token changed: this device keeps its login with a fresh cookie
-        $guard = Auth::guard('web');
-        if ($guard instanceof SessionGuard) {
-            Cookie::queue($guard->getRecallerName(), $user->getAuthIdentifier().'|'.$user->getRememberToken().'|'.$user->getAuthPassword(), $guard->getRememberDuration());
-        }
+        // (same value and lifetime as SessionGuard's own recaller; 576000 minutes is its default)
+        Cookie::queue(Auth::guard('web')->getRecallerName(), $user->getAuthIdentifier().'|'.$user->getRememberToken().'|'.$user->getAuthPassword(),
+            (int) config('auth.guards.web.remember', 576000));
 
         session()->flash('success', $ended > 0
             ? 'Auf '.$ended.' '.($ended === 1 ? 'anderen Gerät' : 'anderen Geräten').' abgemeldet.'
