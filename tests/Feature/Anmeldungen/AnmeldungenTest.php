@@ -309,9 +309,10 @@ test('files at the Anmeldung: Betreuer always, participants and their parents on
         ->toThrow(ValidationException::class);
     expect(fn () => $this->service->addFile($form, UploadedFile::fake()->createWithContent('Infomappe.pdf', '%PDF'), false, $this->lena))
         ->toThrow(ValidationException::class);
-    Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form])
-        ->set('upload', UploadedFile::fake()->createWithContent('Infomappe.pdf', "%PDF-1.4\n%%EOF"))->call('uploadFile')->assertHasNoErrors()
-        ->assertSee('„Infomappe.pdf“ hinzugefügt')->assertSee('nur für Betreuer');
+    $view = Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form]);
+    $view->set('upload', UploadedFile::fake()->createWithContent('Infomappe.pdf', "%PDF-1.4\n%%EOF"));
+    $view->call('uploadFile');
+    $view->assertHasNoErrors()->assertSee('„Infomappe.pdf“ hinzugefügt')->assertSee('nur für Betreuer');
     $file = FormFile::sole();
     expect($file->for_participants)->toBeFalse()->and(DB::table('an_files')->value('data'))->toBe(base64_encode("%PDF-1.4\n%%EOF"));
 
