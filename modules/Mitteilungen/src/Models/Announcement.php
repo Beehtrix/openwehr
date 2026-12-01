@@ -5,6 +5,7 @@ namespace Modules\Mitteilungen\src\Models;
 use App\Models\Group;
 use App\Models\MemberFunction;
 use App\Models\User;
+use App\Support\Audience;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -68,6 +69,27 @@ class Announcement extends Model
         return $this->belongsToMany(MemberFunction::class, 'announcement_function');
     }
 
+    /** Kameraden picked by name */
+    public function invitees(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'announcement_user');
+    }
+
+    /** "Eltern der Abteilung": the Erziehungsberechtigten of the children in these Abteilungen (mail, Eltern-Bereich) */
+    public function parentGroups(): BelongsToMany
+    {
+        return $this->belongsToMany(Group::class, 'announcement_parent_group');
+    }
+
+    /** Kameraden and parents the Mitteilung is for, e.g. "Einsatzabteilung, Maschinisten, Eltern Jugendfeuerwehr"; null = all Kameraden */
+    public function audienceLabel(): ?string
+    {
+        $names = [...$this->groups->pluck('name')->all(), ...$this->functions->pluck('name')->all(), ...$this->invitees->pluck('name')->all(),
+            ...$this->parentGroups->map(fn (Group $g) => 'Eltern '.$g->name)->all()];
+
+        return $names === [] ? null : implode(', ', $names);
+    }
+
     public function files(): HasMany
     {
         return $this->hasMany(AnnouncementFile::class)->select(['id', 'announcement_id', 'filename', 'mime', 'size']);
@@ -102,16 +124,16 @@ class Announcement extends Model
         return $this->archived_at !== null || (bool) $this->visible_until?->isPast();
     }
 
-    /** Meant for this Kamerad: no audience set, member of one of the Abteilungen, or holding one of the Funktionen */
+    /** Meant for this Kamerad (App\Support\Audience): no audience set, member of an Abteilung, holding a Funktion or picked by name */
     public function scopeFor(Builder $query, User $user): Builder
     {
-        $functions = $user->functions()->pluck('member_functions.id');
-        // A Funktion of the audience also covers its sub-functions, so look one level up
-        $withParents = $functions->merge(MemberFunction::whereIn('id', $functions)->whereNotNull('parent_id')->pluck('parent_id'))->unique();
+        return Audience::scope($query, $user, parents: true);
+    }
 
-        return $query->where(fn ($q) => $q->where(fn ($all) => $all->doesntHave('groups')->doesntHave('functions'))
-            ->orWhereHas('groups', fn ($g) => $g->whereIn('groups.id', $user->groups()->pluck('groups.id')))
-            ->orWhereHas('functions', fn ($f) => $f->whereIn('member_functions.id', $withParents)));
+    /** For the parents of the child's Abteilungen (Eltern-Bereich) */
+    public function scopeForParentsOf(Builder $query, User $child): Builder
+    {
+        return $query->whereHas('parentGroups', fn ($g) => $g->whereIn('groups.id', $child->groups()->pluck('groups.id')));
     }
 
     public function scopeVisibleTo(Builder $query, User $user): Builder

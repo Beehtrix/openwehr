@@ -15,6 +15,8 @@ use Illuminate\Support\Carbon;
  * @property list<array{key: string, label: string, type: string, required: bool, health: bool, options: list<string>, help: ?string}> $fields
  * @property list<array{key: string, text: string}> $consents
  * @property list<int> $group_ids
+ * @property ?list<int> $function_ids Funktionen of the audience (with sub-functions)
+ * @property ?list<int> $user_ids Kameraden picked by name
  * @property int $id
  * @property string $title
  * @property ?string $description
@@ -47,7 +49,7 @@ class Form extends Model
 
     public const STATUSES = ['draft' => 'Entwurf', 'open' => 'Offen', 'closed' => 'Geschlossen'];
 
-    protected $fillable = ['title', 'description', 'location', 'starts_on', 'ends_on', 'deadline', 'fields', 'consents', 'group_ids',
+    protected $fillable = ['title', 'description', 'location', 'starts_on', 'ends_on', 'deadline', 'fields', 'consents', 'group_ids', 'function_ids', 'user_ids',
         'require_signature', 'guardian_required', 'member_signature', 'max_participants', 'purge_days', 'status', 'opened_at',
         'health_purged_at', 'created_by'];
 
@@ -55,7 +57,7 @@ class Form extends Model
     {
         return [
             'starts_on' => 'date', 'ends_on' => 'date', 'deadline' => 'datetime', 'opened_at' => 'datetime', 'health_purged_at' => 'datetime',
-            'fields' => 'array', 'consents' => 'array', 'group_ids' => 'array',
+            'fields' => 'array', 'consents' => 'array', 'group_ids' => 'array', 'function_ids' => 'array', 'user_ids' => 'array',
             'require_signature' => 'boolean', 'guardian_required' => 'boolean', 'member_signature' => 'boolean',
         ];
     }

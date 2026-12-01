@@ -45,13 +45,14 @@ class CalendarLink
         ];
         $groups = array_map('intval', $service->group_ids ?? []);
         $functions = array_map('intval', $service->function_ids ?? []);
+        $users = array_map('intval', $service->user_ids ?? []);
         $events = app(EventService::class);
 
         if ($event = $service->event_id ? Event::find($service->event_id) : null) {
-            $events->update($event, $data, $groups, false, [], $functions, $by, $notify);
+            $events->update($event, $data, $groups, false, $users, $functions, $by, $notify);
         } else {
             // Who plans the Dienst is not automatically on it – the responsible people are (syncResponsible)
-            $event = $events->create([...$data, 'rsvp' => false], $groups, null, functionIds: $functions)->first();
+            $event = $events->create([...$data, 'rsvp' => false], $groups, null, userIds: $users, functionIds: $functions)->first();
             $event->update(['rsvp' => $data['rsvp'], 'created_by' => $by?->id]);
             if ($notify) {
                 $events->announce($event->refresh(), $by);

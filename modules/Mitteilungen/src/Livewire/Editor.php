@@ -4,6 +4,7 @@ namespace Modules\Mitteilungen\src\Livewire;
 
 use App\Models\Group;
 use App\Models\MemberFunction;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -41,6 +42,12 @@ class Editor extends Component
 
     /** @var array<int, string> audience by Funktion, besides the Abteilungen */
     public array $functionIds = [];
+
+    /** @var array<int, string> Kameraden picked by name */
+    public array $inviteeIds = [];
+
+    /** @var array<int, string> "Eltern der Abteilung": Abteilungen whose parents get it */
+    public array $parentGroupIds = [];
 
     /** Lesebestätigung: every Kamerad confirms having read it */
     public bool $needsAck = false;
@@ -83,6 +90,8 @@ class Editor extends Component
         $this->visibleUntilTime = $until && $until->format('H:i') !== '23:59' ? $until->format('H:i') : '';
         $this->groupIds = $announcement->groups()->pluck('groups.id')->map(fn ($id) => (string) $id)->all();
         $this->functionIds = $announcement->functions()->pluck('member_functions.id')->map(fn ($id) => (string) $id)->all();
+        $this->inviteeIds = $announcement->invitees()->pluck('users.id')->map(fn ($id) => (string) $id)->all();
+        $this->parentGroupIds = $announcement->parentGroups()->pluck('groups.id')->map(fn ($id) => (string) $id)->all();
         $this->needsAck = (bool) $announcement->needs_ack;
         $this->onMonitor = (bool) $announcement->on_monitor;
         $this->notify = 'none';
@@ -100,6 +109,8 @@ class Editor extends Component
             'visibleUntilTime' => ['nullable', 'date_format:H:i'],
             'groupIds.*' => ['exists:groups,id'],
             'functionIds.*' => ['exists:member_functions,id'],
+            'inviteeIds.*' => ['exists:users,id'],
+            'parentGroupIds.*' => ['exists:groups,id'],
             'uploads.*' => ['file', 'max:'.AnnouncementFile::MAX_KB],
         ], [
             'uploads.*.max' => 'Eine Datei ist zu groß (höchstens 10 MB).',
@@ -124,8 +135,8 @@ class Editor extends Component
         $from = $from?->utc();
         $until = $until?->utc();
 
-        if ($this->onMonitor && $this->functionIds !== []) {
-            $this->addError('onMonitor', 'Mitteilungen an Funktionen kommen nicht auf den Wachen-Monitor – der Bildschirm hängt offen in der Wache.');
+        if ($this->onMonitor && ($this->functionIds !== [] || $this->inviteeIds !== [] || $this->parentGroupIds !== [])) {
+            $this->addError('onMonitor', 'Mitteilungen an Funktionen, einzelne Kameraden oder Eltern kommen nicht auf den Wachen-Monitor – der Bildschirm hängt offen in der Wache.');
 
             return;
         }
@@ -146,6 +157,8 @@ class Editor extends Component
                 $this->notify === 'push',
                 array_map('intval', $this->functionIds),
                 $this->uploads,
+                array_map('intval', $this->inviteeIds),
+                array_map('intval', $this->parentGroupIds),
             );
         } catch (ValidationException $e) {
             $this->addError('uploads', collect($e->errors())->flatten()->first());
@@ -172,6 +185,11 @@ class Editor extends Component
         return view('mitteilungen::livewire.editor', [
             'groups' => Group::orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
             'functions' => MemberFunction::topLevel()->orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
+            'people' => User::active()->orderBy('name')->get()->filter(fn (User $u) => $u->canUseModule('mitteilungen'))->pluck('name', 'id'),
+            // "Eltern der Abteilung" only where a member has Erziehungsberechtigte (and the ones already chosen)
+            'parentGroups' => Group::where(fn ($q) => $q->whereHas('users', fn ($u) => $u->where('is_active', true)->has('guardians'))
+                ->orWhereIn('id', array_map('intval', $this->parentGroupIds)))
+                ->orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
             'editingFiles' => $this->editingId ? AnnouncementFile::where('announcement_id', $this->editingId)->get(['id', 'filename', 'size']) : collect(),
         ]);
     }

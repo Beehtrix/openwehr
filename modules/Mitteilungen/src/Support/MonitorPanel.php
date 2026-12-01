@@ -24,7 +24,7 @@ final class MonitorPanel
         $size = $options['size'];
 
         $announcements = Announcement::current()->where('on_monitor', true)
-            ->doesntHave('functions')
+            ->doesntHave('functions')->doesntHave('invitees')->doesntHave('parentGroups')
             ->with('groups')
             ->orderByDesc('important')->orderByDesc('created_at')
             ->limit(self::COUNT[$size] ?? 3)->get();

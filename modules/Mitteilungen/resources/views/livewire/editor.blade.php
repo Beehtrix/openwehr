@@ -81,6 +81,24 @@
             </div>
         @endif
         <div>
+            <label for="mt-invitees" class="block text-sm text-gray-700 mb-1">… und/oder einzelne Kameraden</label>
+            <select id="mt-invitees" multiple size="5" wire:model="inviteeIds" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-fw-red focus:ring-fw-red">
+                @foreach($people as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+            </select>
+            <p class="mt-1 text-xs text-gray-500">Mehrere mit Strg/Cmd.</p>
+        </div>
+        @if($parentGroups->isNotEmpty())
+            <div>
+                <p class="text-sm text-gray-700 mb-1">Eltern der Abteilung (zusätzlich, z. B. Elternbrief)</p>
+                <div class="flex flex-wrap gap-3">
+                    @foreach($parentGroups as $id => $name)
+                        <label class="inline-flex items-center gap-1.5 text-sm text-gray-700"><input type="checkbox" value="{{ $id }}" wire:model="parentGroupIds" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Eltern {{ $name }}</label>
+                    @endforeach
+                </div>
+                <p class="mt-1 text-xs text-gray-500">Die Erziehungsberechtigten bekommen sie per E-Mail (bei „Push“ oder „E-Mail“) und sehen sie mit Anhängen im Eltern-Bereich. Nur Eltern gewählt: Die Mitteilung gilt für keine Kameraden.</p>
+            </div>
+        @endif
+        <div>
             <p class="text-sm text-gray-700 mb-1">Anhänge (PDF, Office, Bilder, je bis 10 MB)</p>
             @foreach($editingFiles as $f)<p class="text-xs text-gray-600">📎 {{ $f->filename }} <button type="button" wire:click="deleteFile({{ $f->id }})" wire:confirm="Anhang löschen?" class="text-red-600 underline">entfernen</button></p>@endforeach
             <input type="file" wire:model="uploads" multiple class="text-sm">
@@ -89,7 +107,7 @@
         <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="needsAck" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Lesebestätigung: jeder Empfänger bestätigt „gelesen“ – du siehst, wer noch fehlt, und kannst erinnern</label>
         <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="important" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Wichtig (rot, oben, nicht ausblendbar)</label>
         <div>
-            <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="onMonitor" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Auch auf dem Wachen-Monitor zeigen (an alle oder an Abteilungen – dort unter der Abteilung; nicht bei Funktionen)</label>
+            <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="onMonitor" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Auch auf dem Wachen-Monitor zeigen (an alle oder an Abteilungen – dort unter der Abteilung; nicht bei Funktionen, Einzelnen oder Eltern)</label>
             @error('onMonitor')<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
         </div>
         <fieldset>

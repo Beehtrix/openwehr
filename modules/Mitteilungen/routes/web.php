@@ -1,11 +1,22 @@
 <?php
 
+use App\Services\ModuleRegistry;
+use App\Services\ParentAccess;
 use App\Support\FileResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Modules\Mitteilungen\src\Models\Announcement;
 use Modules\Mitteilungen\src\Models\AnnouncementFile;
 use Modules\Mitteilungen\src\Services\AnnouncementService;
+
+// Eltern-Bereich: an attachment of a Mitteilung for "Eltern der Abteilung" of one of the parent's children
+Route::get('/eltern/mitteilungen/anhang/{file}', function (AnnouncementFile $file) {
+    abort_unless(app(ModuleRegistry::class)->isActive('mitteilungen'), 404);
+    $children = app(ParentAccess::class)->children();
+    abort_unless($children->contains(fn ($child) => Announcement::current()->forParentsOf($child)->whereKey($file->announcement_id)->exists()), 404);
+
+    return FileResponse::make(base64_decode(AnnouncementFile::whereKey($file->id)->value('data')), $file->filename);
+})->middleware(['parent', 'throttle:60,1'])->whereNumber('file')->name('mitteilungen.parent-file');
 
 Route::prefix('mitteilungen')->name('mitteilungen.')
     ->middleware(['auth', 'active', 'module:mitteilungen'])

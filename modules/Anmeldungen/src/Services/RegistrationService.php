@@ -4,9 +4,11 @@ namespace Modules\Anmeldungen\src\Services;
 
 use App\Models\Group;
 use App\Models\Guardian;
+use App\Models\MemberFunction;
 use App\Models\User;
 use App\Services\ActivityRecorder;
 use App\Services\ModuleRegistry;
+use App\Support\Audience;
 use App\Support\Csv;
 use App\Support\SignatureImage;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -131,6 +133,8 @@ class RegistrationService
             'deadline' => filled($data['deadline'] ?? null) ? Carbon::parse($data['deadline'], 'Europe/Berlin')->utc() : null,
             'fields' => $fields, 'consents' => $consents,
             'group_ids' => Group::whereIn('id', array_map('intval', $data['group_ids'] ?? []))->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
+            'function_ids' => MemberFunction::whereIn('id', array_map('intval', $data['function_ids'] ?? []))->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
+            'user_ids' => User::whereIn('id', array_map('intval', $data['user_ids'] ?? []))->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
             'require_signature' => (bool) ($data['require_signature'] ?? true),
             'guardian_required' => (bool) ($data['guardian_required'] ?? true),
             'member_signature' => (bool) ($data['member_signature'] ?? false),
@@ -152,7 +156,7 @@ class RegistrationService
     {
         $this->assertManager($by);
 
-        return Form::create($form->only(['description', 'location', 'fields', 'consents', 'group_ids', 'require_signature', 'guardian_required', 'member_signature', 'max_participants', 'purge_days'])
+        return Form::create($form->only(['description', 'location', 'fields', 'consents', 'group_ids', 'function_ids', 'user_ids', 'require_signature', 'guardian_required', 'member_signature', 'max_participants', 'purge_days'])
             + ['title' => mb_substr($form->title.' (Kopie)', 0, 150), 'status' => 'draft', 'created_by' => $by->id]);
     }
 
@@ -195,19 +199,21 @@ class RegistrationService
     }
 
     /**
-     * @return EloquentCollection<int, User> active Kameraden the form is meant for (members of its Abteilungen,
-     *                                       everyone if none) who can register or be registered (reaches())
+     * @return EloquentCollection<int, User> active Kameraden the form is meant for (App\Support\Audience: its Abteilungen,
+     *                                       Funktionen and Kameraden by name, everyone if none) who can register or be registered (reaches())
      */
     public function audience(Form $form): EloquentCollection
     {
-        return User::active()->when($form->group_ids !== [], fn ($q) => $q->whereHas('groups', fn ($g) => $g->whereIn('groups.id', $form->group_ids)))
-            ->withExists('guardians')->orderBy('name')->get()->filter(fn (User $u) => $this->reaches($form, $u))->values();
+        $users = Audience::users(null, collect($form->group_ids), collect($form->function_ids ?? []), collect($form->user_ids ?? []));
+        $users->loadExists('guardians');
+
+        return $users->filter(fn (User $u) => $this->reaches($form, $u))->values();
     }
 
     public function isFor(Form $form, User $member): bool
     {
         return $member->is_active && $this->reaches($form, $member)
-            && ($form->group_ids === [] || $member->groups()->whereIn('groups.id', $form->group_ids)->exists());
+            && Audience::includes($member, collect($form->group_ids), collect($form->function_ids ?? []), collect($form->user_ids ?? []));
     }
 
     /**

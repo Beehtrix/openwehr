@@ -6,6 +6,7 @@ use App\Models\DressCode;
 use App\Models\Group;
 use App\Models\MemberFunction;
 use App\Models\Place;
+use App\Models\User;
 use App\Services\VehicleBookingRegistry;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
@@ -40,6 +41,9 @@ class ServiceForm extends Component
 
     /** @var list<string> */
     public array $functionIds = [];
+
+    /** @var list<string> Kameraden picked by name (e.g. a Wettkampfgruppe) */
+    public array $userIds = [];
 
     public bool $series = false;
 
@@ -80,6 +84,7 @@ class ServiceForm extends Component
             $this->dressCodeIds = array_map('strval', $service->dress_code_ids ?? []);
             $this->groupIds = array_map('strval', $service->group_ids ?? []);
             $this->functionIds = array_map('strval', $service->function_ids ?? []);
+            $this->userIds = array_map('strval', $service->user_ids ?? []);
         } else {
             // A new Dienst: the first Abteilung the planner may plan for, its target group, the first saved place
             $this->ownerGroupId = (string) array_key_first($options);
@@ -107,7 +112,7 @@ class ServiceForm extends Component
     private function details(): array
     {
         return ['ends_at' => $this->endTime, 'place_id' => $this->placeId ?: null, 'dress_code_ids' => $this->dressCodeIds,
-            'group_ids' => $this->groupIds, 'function_ids' => $this->functionIds, 'owner_group_id' => $this->ownerGroupId !== '' ? (int) $this->ownerGroupId : null,
+            'group_ids' => $this->groupIds, 'function_ids' => $this->functionIds, 'user_ids' => $this->userIds, 'owner_group_id' => $this->ownerGroupId !== '' ? (int) $this->ownerGroupId : null,
             'organizer' => $this->organizer, 'vehicle_ids' => $this->vehicleIds,
             'rsvp' => $this->rsvp, 'rsvp_days' => $this->rsvpDays, 'notify' => $this->notify];
     }
@@ -156,6 +161,7 @@ class ServiceForm extends Component
             'places' => Place::options(),
             'dressCodes' => DressCode::options(),
             'groups' => Group::orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
+            'people' => User::active()->orderBy('name')->pluck('name', 'id'),
             'functions' => MemberFunction::with('parent')->orderBy('sort_order')->orderBy('name')->get()->mapWithKeys(fn (MemberFunction $f) => [$f->id => $f->fullLabel()])->sort(),
             'inCalendar' => CalendarLink::available(),
             'owners' => ServicePlan::ownerOptions(auth()->user()),

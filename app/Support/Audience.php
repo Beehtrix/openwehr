@@ -20,12 +20,12 @@ use Illuminate\Support\Collection;
 class Audience
 {
     /**
-     * The active Kameraden with access to $module. $guests: the guests of the Abteilungen too (User::guestGroups);
+     * The active Kameraden with access to $module (null: without that check, the module decides). $guests: the guests of the Abteilungen too (User::guestGroups);
      * $parentsSet: the target also names parents, so without Abteilungen, Funktionen and names it reaches no Kamerad.
      *
      * @return EloquentCollection<int, User>
      */
-    public static function users(string $module, Collection $groupIds, Collection $functionIds, Collection $userIds, bool $guests = false, bool $parentsSet = false): EloquentCollection
+    public static function users(?string $module, Collection $groupIds, Collection $functionIds, Collection $userIds, bool $guests = false, bool $parentsSet = false): EloquentCollection
     {
         $nothing = $groupIds->isEmpty() && $functionIds->isEmpty() && $userIds->isEmpty();
         if ($nothing && $parentsSet) {
@@ -41,8 +41,20 @@ class Audience
                 ->orWhereHas('functions', fn ($f) => $f->whereIn('member_functions.id', $functions))
                 ->orWhereIn('id', $userIds)))
             ->get()
-            ->filter(fn (User $u) => $u->canUseModule($module))
+            ->filter(fn (User $u) => $module === null || $u->canUseModule($module))
             ->values();
+    }
+
+    /** Whether the Kamerad belongs to the target (Abteilung, Funktion with sub-functions, picked by name); nothing set = everyone */
+    public static function includes(User $user, Collection $groupIds, Collection $functionIds, Collection $userIds): bool
+    {
+        if ($groupIds->isEmpty() && $functionIds->isEmpty() && $userIds->isEmpty()) {
+            return true;
+        }
+
+        return $userIds->map(fn ($id) => (int) $id)->contains($user->id)
+            || ($groupIds->isNotEmpty() && $user->groups()->whereIn('groups.id', $groupIds)->exists())
+            || ($functionIds->isNotEmpty() && $user->functions()->whereIn('member_functions.id', MemberFunction::idsWithChildren($functionIds->all()))->exists());
     }
 
     /**

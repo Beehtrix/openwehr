@@ -28,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property ?int $owner_group_id
  * @property ?array $group_ids
  * @property ?array $function_ids
+ * @property ?array $user_ids Kameraden picked by name
  * @property ?array $dress_code_ids
  * @property-read ?Group $ownerGroup
  */
@@ -38,12 +39,12 @@ class Service extends Model
     /** Length when no end is given */
     public const DEFAULT_MINUTES = 120;
 
-    protected $fillable = ['date', 'starts_at', 'ends_at', 'location', 'place_id', 'dress_code_ids', 'group_ids', 'function_ids', 'topic', 'event_id', 'calendar_synced_at',
+    protected $fillable = ['date', 'starts_at', 'ends_at', 'location', 'place_id', 'dress_code_ids', 'group_ids', 'function_ids', 'user_ids', 'topic', 'event_id', 'calendar_synced_at',
         'owner_group_id', 'organizer', 'rsvp', 'rsvp_days'];
 
     protected function casts(): array
     {
-        return ['date' => 'date', 'calendar_synced_at' => 'datetime', 'rsvp' => 'boolean', 'rsvp_days' => 'integer', 'dress_code_ids' => 'array', 'group_ids' => 'array', 'function_ids' => 'array'];
+        return ['date' => 'date', 'calendar_synced_at' => 'datetime', 'rsvp' => 'boolean', 'rsvp_days' => 'integer', 'dress_code_ids' => 'array', 'group_ids' => 'array', 'function_ids' => 'array', 'user_ids' => 'array'];
     }
 
     public function place(): BelongsTo
@@ -99,6 +100,7 @@ class Service extends Model
         $names = [
             ...Group::whereIn('id', $this->group_ids ?? [])->orderBy('name')->pluck('name')->all(),
             ...MemberFunction::whereIn('id', $this->function_ids ?? [])->orderBy('name')->pluck('name')->all(),
+            ...User::whereIn('id', $this->user_ids ?? [])->orderBy('name')->pluck('name')->all(),
         ];
 
         return $names === [] ? null : implode(', ', $names);

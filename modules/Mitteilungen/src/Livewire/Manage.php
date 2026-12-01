@@ -61,7 +61,7 @@ class Manage extends Component
 
     public function render(AnnouncementService $announcements)
     {
-        $all = Announcement::with(['groups', 'functions', 'author', 'files'])->orderByDesc('important')->latest()->get();
+        $all = Announcement::with(['groups', 'functions', 'invitees', 'parentGroups', 'author', 'files'])->orderByDesc('important')->latest()->get();
 
         return view('mitteilungen::livewire.manage', [
             'sections' => [

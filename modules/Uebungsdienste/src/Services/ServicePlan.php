@@ -234,18 +234,20 @@ class ServicePlan
             ->whereDate('date', '>=', self::today())->orderBy('date')->orderBy('starts_at')->first();
     }
 
-    /** The next Übungsdienst for a Kamerad: one without target group, or of their Abteilung or Funktion (with sub-functions) */
+    /** The next Übungsdienst for a Kamerad: one without target group, or of their Abteilung or Funktion (with sub-functions), or picked by name */
     public function nextFor(User $user): ?Service
     {
         $groups = $user->groups()->pluck('groups.id')->all();
         $functions = $user->functions()->pluck('member_functions.id')->all();
 
         return Service::whereDate('date', '>=', self::today())->orderBy('date')->orderBy('starts_at')->get()
-            ->first(function (Service $s) use ($groups, $functions) {
+            ->first(function (Service $s) use ($user, $groups, $functions) {
                 $wantGroups = array_map('intval', $s->group_ids ?? []);
                 $wantFunctions = MemberFunction::idsWithChildren(array_map('intval', $s->function_ids ?? []));
+                $wantUsers = array_map('intval', $s->user_ids ?? []);
 
-                return ($wantGroups === [] && $wantFunctions === []) || array_intersect($groups, $wantGroups) || array_intersect($functions, $wantFunctions);
+                return ($wantGroups === [] && $wantFunctions === [] && $wantUsers === []) || array_intersect($groups, $wantGroups)
+                    || array_intersect($functions, $wantFunctions) || in_array($user->id, $wantUsers, true);
             });
     }
 
@@ -298,7 +300,7 @@ class ServicePlan
         $this->assertMayEdit($by, $service);
         // Callers that don't know the details keep them
         $details ??= ['ends_at' => $service->ends_at, 'place_id' => $service->place_id, 'dress_code_ids' => $service->dress_code_ids ?? [],
-            'group_ids' => $service->group_ids ?? [], 'function_ids' => $service->function_ids ?? [],
+            'group_ids' => $service->group_ids ?? [], 'function_ids' => $service->function_ids ?? [], 'user_ids' => $service->user_ids ?? [],
             'owner_group_id' => $service->owner_group_id, 'organizer' => $service->organizer, 'rsvp' => $service->rsvp, 'rsvp_days' => $service->rsvp_days, 'vehicle_ids' => $service->vehicles()->pluck('vehicle_id')->all()];
         $data = $this->schedule($date, $time, $location, $details);
         $this->assertMayPlanFor($by, $data['owner_group_id']);
@@ -555,8 +557,9 @@ class ServicePlan
         $owner = filled($details['owner_group_id'] ?? null) ? Group::find((int) $details['owner_group_id'])?->id : null;
         $groupIds = $ids('group_ids', Group::class);
         $functionIds = $ids('function_ids', MemberFunction::class);
+        $userIds = $ids('user_ids', User::class);
         // A Dienst of an Abteilung is for that Abteilung unless "Für wen?" says otherwise
-        if ($owner && $groupIds === [] && $functionIds === []) {
+        if ($owner && $groupIds === [] && $functionIds === [] && $userIds === []) {
             $groupIds = [$owner];
         }
         $organizer = trim((string) ($details['organizer'] ?? ''));
@@ -577,6 +580,7 @@ class ServicePlan
             'dress_code_ids' => $ids('dress_code_ids', DressCode::class) ?: null,
             'group_ids' => $groupIds ?: null,
             'function_ids' => $functionIds ?: null,
+            'user_ids' => $userIds ?: null,
         ];
     }
 

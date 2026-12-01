@@ -32,6 +32,19 @@
                     <label class="flex items-center gap-2"><input type="checkbox" value="{{ $id }}" wire:model="groupIds" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> {{ $name }}</label>
                 @endforeach
             </div>
+            @if($functions->isNotEmpty())
+                <details class="mt-2 text-sm text-gray-700" @if($functionIds !== []) open @endif><summary class="cursor-pointer text-gray-600">Funktionen (schließen Unterfunktionen ein)</summary>
+                    <div class="mt-1 flex flex-wrap gap-4">
+                        @foreach($functions as $id => $name)<label class="flex items-center gap-2"><input type="checkbox" value="{{ $id }}" wire:model="functionIds" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> {{ $name }}</label>@endforeach
+                    </div>
+                </details>
+            @endif
+            <details class="mt-2 text-sm text-gray-700" @if($userIds !== []) open @endif><summary class="cursor-pointer text-gray-600">Einzelne Kameraden</summary>
+                <select multiple size="6" wire:model="userIds" class="{{ $input }} mt-1">
+                    @foreach($people as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+                </select>
+                <p class="mt-1 text-xs text-gray-500">Mehrere mit Strg/Cmd.</p>
+            </details>
         </fieldset>
     </section>
 
