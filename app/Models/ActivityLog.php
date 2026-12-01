@@ -26,6 +26,8 @@ class ActivityLog extends Model
         'login' => 'Anmeldung',
         'login_failed' => 'Anmeldung fehlgeschlagen',
         'login_throttled' => 'Anmeldung gesperrt (zu viele Versuche)',
+        'logout_others' => 'Auf anderen Geräten abgemeldet',
+        'logout_all' => 'Alle Sitzungen beendet',
         'impersonate' => 'Als Kamerad angesehen',
         'mail' => 'E-Mail',
     ];

@@ -4,6 +4,7 @@ namespace App\Livewire\Profile;
 
 use App\Models\PushSubscription;
 use App\Services\PushService;
+use App\Support\DeviceName;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 
@@ -15,7 +16,7 @@ class PushSettings extends Component
     public function subscribe(array $subscription, ?string $userAgent = null): void
     {
         try {
-            app(PushService::class)->subscribe(auth()->user(), $subscription, self::device($userAgent));
+            app(PushService::class)->subscribe(auth()->user(), $subscription, DeviceName::from($userAgent), session()->getId());
         } catch (ValidationException $e) {
             $this->addError('push', collect($e->errors())->flatten()->first());
         }
@@ -36,24 +37,6 @@ class PushSettings extends Component
     {
         $sent = $push->toUser(auth()->user(), 'Test von openwehr', 'So sehen Push-Benachrichtigungen auf diesem Gerät aus.', route('profile'));
         $this->flash = $sent ? 'Test an '.$sent.' '.($sent === 1 ? 'Gerät' : 'Geräte').' geschickt.' : 'Kein Gerät hat die Nachricht angenommen.';
-    }
-
-    /** "Chrome auf Android" from the user agent, so the list of devices is readable */
-    private static function device(?string $agent): ?string
-    {
-        if (! $agent) {
-            return null;
-        }
-        $browser = match (true) {
-            str_contains($agent, 'Edg/') => 'Edge', str_contains($agent, 'Firefox/') => 'Firefox', str_contains($agent, 'Chrome/') => 'Chrome',
-            str_contains($agent, 'Safari/') => 'Safari', default => 'Browser',
-        };
-        $system = match (true) {
-            str_contains($agent, 'Android') => 'Android', (bool) preg_match('/iPhone|iPad|iPod/', $agent) => 'iPhone/iPad',
-            str_contains($agent, 'Windows') => 'Windows', str_contains($agent, 'Mac OS') => 'Mac', str_contains($agent, 'Linux') => 'Linux', default => null,
-        };
-
-        return $browser.($system ? ' auf '.$system : '');
     }
 
     public function render(PushService $push)

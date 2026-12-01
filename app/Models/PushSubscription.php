@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 /** A device (browser) on which a Kamerad gets push notifications */
 class PushSubscription extends Model
 {
-    protected $fillable = ['user_id', 'endpoint', 'endpoint_hash', 'public_key', 'auth_token', 'device', 'last_used_at'];
+    protected $fillable = ['user_id', 'endpoint', 'endpoint_hash', 'public_key', 'auth_token', 'device', 'session_id', 'last_used_at'];
 
     protected function casts(): array
     {

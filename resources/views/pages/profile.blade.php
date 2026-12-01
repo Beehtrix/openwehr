@@ -89,6 +89,8 @@
 
         <livewire:profile.push-settings />
 
+        <livewire:profile.devices />
+
         <livewire:feedback.feedback-list />
 
         {{-- Logout --}}
