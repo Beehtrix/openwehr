@@ -28,6 +28,7 @@ class ActivityLog extends Model
         'login_throttled' => 'Anmeldung gesperrt (zu viele Versuche)',
         'logout_others' => 'Auf anderen Geräten abgemeldet',
         'logout_all' => 'Alle Sitzungen beendet',
+        'push_reminder' => 'An Push erinnert',
         'impersonate' => 'Als Kamerad angesehen',
         'mail' => 'E-Mail',
     ];
