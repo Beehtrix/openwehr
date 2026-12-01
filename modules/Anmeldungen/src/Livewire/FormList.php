@@ -7,7 +7,7 @@ use Modules\Anmeldungen\src\Models\Form;
 use Modules\Anmeldungen\src\Models\Registration;
 use Modules\Anmeldungen\src\Services\RegistrationService;
 
-/** /anmeldungen: the open Anmeldungen for the Kamerad; organisers see every form by state with the numbers */
+/** /anmeldungen: the open Anmeldungen for the Kamerad, the ones they go along as Betreuer; organisers see every form by state with the numbers */
 class FormList extends Component
 {
     public function render(RegistrationService $service)
@@ -15,10 +15,15 @@ class FormList extends Component
         $user = auth()->user();
         $manager = RegistrationService::canManage($user);
         $mine = Registration::where('user_id', $user->id)->get()->keyBy('form_id');
+        // As Betreuer: forms that aren't drafts and not over yet
+        $helping = Form::whereHas('helpers', fn ($q) => $q->whereKey($user->id))->where('status', '!=', 'draft')
+            ->where(fn ($q) => $q->whereNull('ends_on')->orWhere('ends_on', '>=', now('Europe/Berlin')->toDateString()))
+            ->withCount(['registrations as registered_count' => fn ($q) => $q->where('status', 'registered')])->orderBy('starts_on')->get();
 
         return view('anmeldungen::livewire.form-list', [
             'manager' => $manager,
-            'open' => $service->openFor($user),
+            'open' => $service->openFor($user)->reject(fn (Form $f) => $helping->contains('id', $f->id))->values(),
+            'helping' => $helping,
             'mine' => $mine,
             'all' => $manager ? Form::withCount(['registrations as registered_count' => fn ($q) => $q->where('status', 'registered')])
                 ->orderByRaw("case status when 'open' then 0 when 'draft' then 1 else 2 end")->orderByDesc('starts_on')->orderByDesc('id')->get()->groupBy('status') : collect(),

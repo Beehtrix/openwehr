@@ -46,6 +46,13 @@
                 <p class="mt-1 text-xs text-gray-500">Mehrere mit Strg/Cmd.</p>
             </details>
         </fieldset>
+        <div>
+            <label class="block text-sm font-medium text-gray-700" for="an-helpers">Betreuer</label>
+            <select id="an-helpers" multiple size="5" wire:model="helperIds" class="{{ $input }} mt-1">
+                @foreach($people as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+            </select>
+            <p class="mt-1 text-xs text-gray-500">Wer mitfährt und betreut (mehrere mit Strg/Cmd). Betreuer sehen die Namensliste mit den Feldern „für Betreuer sichtbar“ und die Dateien der Anmeldung; sie stehen getrennt von den Teilnehmern und werden nicht zur Anmeldung aufgefordert.</p>
+        </div>
     </section>
 
     <section class="{{ $card }}">
@@ -53,7 +60,7 @@
             <h2 class="text-base font-semibold text-gray-900">Felder</h2>
             <button type="button" wire:click="useTemplate" wire:confirm="Felder und Erklärungen durch die Vorlage für Fahrt/Zeltlager ersetzen?" class="text-sm text-fw-navy underline">Vorlage Fahrt/Zeltlager</button>
         </div>
-        <p class="text-xs text-gray-500">„Gesundheit“ kennzeichnet Gesundheitsdaten (Allergien, Medikamente …): verschlüsselt und nach der Veranstaltung automatisch gelöscht.</p>
+        <p class="text-xs text-gray-500">„Gesundheit“ kennzeichnet Gesundheitsdaten (Allergien, Medikamente …): verschlüsselt und nach der Veranstaltung automatisch gelöscht. „Für Betreuer sichtbar“ nimmt das Feld in die Namensliste der Betreuer und in die verschickte Teilnehmerliste auf – Gesundheitsfelder nur, wenn du es dort ausdrücklich ankreuzt.</p>
         @foreach($fields as $i => $field)
             <div class="space-y-2 rounded-xl border border-gray-100 p-3" wire:key="fe-{{ $i }}">
                 <div class="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_12rem]">
@@ -69,6 +76,7 @@
                 <div class="flex flex-wrap items-center gap-4 text-sm text-gray-700">
                     <label class="flex items-center gap-1.5"><input type="checkbox" wire:model="fields.{{ $i }}.required" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Pflicht</label>
                     <label class="flex items-center gap-1.5"><input type="checkbox" wire:model="fields.{{ $i }}.health" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Gesundheit</label>
+                    <label class="flex items-center gap-1.5"><input type="checkbox" wire:model="fields.{{ $i }}.helper" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Für Betreuer sichtbar</label>
                     <span class="ml-auto flex gap-3 text-xs">
                         <button type="button" wire:click="moveField({{ $i }}, -1)" class="underline" aria-label="Nach oben">hoch</button>
                         <button type="button" wire:click="moveField({{ $i }}, 1)" class="underline" aria-label="Nach unten">runter</button>

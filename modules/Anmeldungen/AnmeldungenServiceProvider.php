@@ -20,13 +20,17 @@ use Modules\Anmeldungen\src\Livewire\FormView;
 use Modules\Anmeldungen\src\Livewire\ParentForms;
 use Modules\Anmeldungen\src\Livewire\RegistrationForm;
 use Modules\Anmeldungen\src\Models\Form;
+use Modules\Anmeldungen\src\Models\FormFile;
 use Modules\Anmeldungen\src\Models\Registration;
+use Modules\Anmeldungen\src\Policies\FormFilePolicy;
+use Modules\Anmeldungen\src\Policies\FormPolicy;
 use Modules\Anmeldungen\src\Services\RegistrationService;
 
 /**
  * Anmeldungen & Einverständnisse: forms for Fahrten, Zeltlager and Veranstaltungen with own fields, the
  * declarations to accept and a signature on screen – by the Kamerad, or by the Erziehungsberechtigten in
- * the Eltern-Bereich (ParentRegistry). Health answers are encrypted and wiped after the event.
+ * the Eltern-Bereich (ParentRegistry). Health answers are encrypted and wiped after the event. Betreuer of a
+ * form see the Namensliste with the released fields and its files, and get the Teilnehmerliste as PDF.
  */
 class AnmeldungenServiceProvider extends ServiceProvider
 {
@@ -53,6 +57,8 @@ class AnmeldungenServiceProvider extends ServiceProvider
         });
 
         Gate::define('anmeldungen-manage', fn (User $user) => RegistrationService::canManage($user));
+        Gate::policy(Form::class, FormPolicy::class);
+        Gate::policy(FormFile::class, FormFilePolicy::class);
 
         foreach (['form-list' => FormList::class, 'form-view' => FormView::class, 'form-editor' => FormEditor::class,
             'registration-form' => RegistrationForm::class, 'parent-forms' => ParentForms::class] as $name => $class) {

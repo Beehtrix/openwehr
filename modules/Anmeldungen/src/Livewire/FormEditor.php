@@ -11,7 +11,7 @@ use Livewire\Component;
 use Modules\Anmeldungen\src\Models\Form;
 use Modules\Anmeldungen\src\Services\RegistrationService;
 
-/** Organisers: create or change an Anmeldung – dates, audience, own fields, declarations and signatures */
+/** Organisers: create or change an Anmeldung – dates, audience, Betreuer, own fields (and which the Betreuer see), declarations and signatures */
 class FormEditor extends Component
 {
     #[Locked]
@@ -38,7 +38,10 @@ class FormEditor extends Component
     /** @var list<string> Kameraden picked by name */
     public array $userIds = [];
 
-    /** @var list<array{key: ?string, label: string, type: string, required: bool, health: bool, options: string, help: string}> */
+    /** @var list<string> Betreuer of the Veranstaltung */
+    public array $helperIds = [];
+
+    /** @var list<array{key: ?string, label: string, type: string, required: bool, health: bool, helper: bool, options: string, help: string}> */
     public array $fields = [];
 
     /** @var list<array{key: ?string, text: string}> */
@@ -72,7 +75,8 @@ class FormEditor extends Component
                 'guardianRequired' => $form->guardian_required, 'memberSignature' => $form->member_signature,
                 'maxParticipants' => (string) ($form->max_participants ?? ''), 'purgeDays' => (string) $form->purge_days,
             ]);
-            $this->fields = array_map(fn (array $f) => [...$f, 'options' => implode("\n", $f['options']), 'help' => (string) $f['help']], $form->fields);
+            $this->helperIds = $form->helpers()->pluck('users.id')->map(fn ($id) => (string) $id)->all();
+            $this->fields = array_map(fn (array $f) => [...$f, 'helper' => (bool) ($f['helper'] ?? false), 'options' => implode("\n", $f['options']), 'help' => (string) $f['help']], $form->fields);
             $this->consents = $form->consents;
         } else {
             $this->useTemplate();
@@ -89,7 +93,7 @@ class FormEditor extends Component
 
     public function addField(): void
     {
-        $this->fields[] = ['key' => null, 'label' => '', 'type' => 'text', 'required' => false, 'health' => false, 'options' => '', 'help' => ''];
+        $this->fields[] = ['key' => null, 'label' => '', 'type' => 'text', 'required' => false, 'health' => false, 'helper' => false, 'options' => '', 'help' => ''];
     }
 
     public function removeField(int $i): void
@@ -124,7 +128,7 @@ class FormEditor extends Component
             $form = $service->save([
                 'title' => $this->title, 'description' => $this->description, 'location' => $this->location,
                 'starts_on' => $this->startsOn, 'ends_on' => $this->endsOn, 'deadline' => $this->deadline, 'group_ids' => $this->groupIds,
-                'function_ids' => $this->functionIds, 'user_ids' => $this->userIds,
+                'function_ids' => $this->functionIds, 'user_ids' => $this->userIds, 'helper_ids' => $this->helperIds,
                 'fields' => $this->fields, 'consents' => $this->consents, 'require_signature' => $this->requireSignature,
                 'guardian_required' => $this->guardianRequired, 'member_signature' => $this->memberSignature,
                 'max_participants' => $this->maxParticipants, 'purge_days' => $this->purgeDays,
