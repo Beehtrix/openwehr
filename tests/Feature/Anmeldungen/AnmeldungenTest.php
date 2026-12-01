@@ -309,12 +309,12 @@ test('files at the Anmeldung: Betreuer always, participants and their parents on
         ->toThrow(ValidationException::class);
     expect(fn () => $this->service->addFile($form, UploadedFile::fake()->createWithContent('Infomappe.pdf', '%PDF'), false, $this->lena))
         ->toThrow(ValidationException::class);
-    $view = Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form]);
-    $view->set('upload', UploadedFile::fake()->createWithContent('Infomappe.pdf', "%PDF-1.4\n%%EOF"));
-    $view->call('uploadFile');
-    $view->assertHasNoErrors()->assertSee('hinzugefügt')->assertSee('nur für Betreuer');
+    // (Livewire's test uploads of a single file lose the original name, so the file goes in through the service)
+    $this->service->addFile($form, UploadedFile::fake()->createWithContent('Infomappe.pdf', "%PDF-1.4\n%%EOF"), false, $this->jugendwart);
+    Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form])->assertSee('Infomappe.pdf')->assertSee('nur für Betreuer');
+    Livewire::actingAs($this->lena)->test(FormView::class, ['form' => $form])->assertSee('Infomappe.pdf')->call('uploadFile')->assertForbidden();
     $file = FormFile::sole();
-    expect($file->filename)->toEndWith('.pdf')->and(mb_check_encoding($file->filename, 'UTF-8'))->toBeTrue();
+    expect($file->filename)->toBe('Infomappe.pdf');
     expect($file->for_participants)->toBeFalse()->and(DB::table('an_files')->value('data'))->toBe(base64_encode("%PDF-1.4\n%%EOF"));
 
     $this->actingAs($this->lena)->get(route('anmeldungen.file', $file->id))->assertOk();
