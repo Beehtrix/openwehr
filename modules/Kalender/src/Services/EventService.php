@@ -422,7 +422,7 @@ class EventService
             $response = $responses->pull(CoreAudience::parentHash((string) $g->email));
             $children = Guardian::whereRaw('lower(email) = ?', [MagicLinkService::normalize((string) $g->email)])->with('user')->get()->pluck('user.name')->filter()->implode(', ');
 
-            return ['name' => $g->name, 'groups' => 'Eltern ('.$children.')', 'status' => $response?->label() ?? 'offen', 'comment' => $response?->comment ?? ''];
+            return ['name' => $g->name, 'groups' => 'Eltern ('.$children.')', 'status' => $response?->label() ?? 'offen', 'comment' => $response->comment ?? ''];
         });
         // Answers of parents who are no longer in the target (e.g. the child left the Abteilung)
         $rows = $rows->concat($responses->map(fn (ParentResponse $r) => ['name' => $r->name, 'groups' => 'Eltern', 'status' => $r->label(), 'comment' => (string) $r->comment]));

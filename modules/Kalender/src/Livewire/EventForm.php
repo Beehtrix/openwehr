@@ -228,7 +228,7 @@ class EventForm extends Component
             'location' => (string) ($d['location'] ?? ''), 'partners' => (string) ($d['partners'] ?? ''), 'organizer' => (string) data_get($d, 'organizer', ''), 'description' => (string) ($d['description'] ?? ''), 'rsvp' => (bool) ($d['rsvp'] ?? false),
             'minParticipants' => (string) ($d['min_participants'] ?? ''), 'isPublic' => (bool) ($d['is_public'] ?? false),
             'groupIds' => array_map('strval', $d['group_ids'] ?? []), 'functionIds' => array_map('strval', $d['function_ids'] ?? []),
-            'parentGroupIds' => array_map('strval', $d['parent_group_ids'] ?? []),
+            'parentGroupIds' => array_map('strval', (array) data_get($d, 'parent_group_ids', [])),
             'placeId' => isset($d['place_id']) && Place::whereKey($d['place_id'])->exists() ? (string) $d['place_id'] : '',
             'dressCodeIds' => array_map('strval', $d['dress_code_ids'] ?? []),
         ]);
