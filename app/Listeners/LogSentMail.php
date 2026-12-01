@@ -11,6 +11,7 @@ use App\Services\ActivityRecorder;
 use Illuminate\Mail\Events\MessageSent;
 use Modules\Fahrzeugbuchung\src\Notifications\BookingEndReminderNotification;
 use Modules\Kalender\src\Notifications\GuardianCopyNotification;
+use Modules\Kalender\src\Notifications\ParentEventNotification;
 use Symfony\Component\Mime\Address;
 use Throwable;
 
@@ -20,7 +21,7 @@ class LogSentMail
     /** Mails with login or confirmation links: logged without content, never sent again */
     // Mails with a link that logs in or acts without login: stored without their content
     public const SENSITIVE = [MagicLinkNotification::class, EmailChangeConfirmNotification::class, InvitationNotification::class,
-        BookingEndReminderNotification::class, GuardianCopyNotification::class];
+        BookingEndReminderNotification::class, GuardianCopyNotification::class, ParentEventNotification::class];
 
     public const RESEND_HEADER = 'X-Openwehr-Resend-Of';
 

@@ -1,6 +1,43 @@
 <div class="space-y-3">
     @if($flash)<p class="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">{{ $flash }}</p>@endif
 
+    @foreach($parentEvents as $event)
+        {{-- "Eltern der Abteilung": the parent answers for themselves, not for the child --}}
+        @php($pr = $event->parentResponses->first())
+        <div class="rounded-xl border border-fw-navy/20 bg-blue-50/40 p-3" wire:key="pp-{{ $event->id }}">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <p class="text-xs font-semibold uppercase tracking-wide text-fw-navy">Für euch Eltern</p>
+                    <p class="font-medium text-gray-900">{{ $event->title }}</p>
+                    <p class="text-sm text-gray-600">{{ $event->timeLabel() }}</p>
+                    @if($event->place)<p class="text-sm text-gray-500">{{ $event->place->label() }}</p>@elseif($event->location)<p class="text-sm text-gray-500">{{ $event->location }}</p>@endif
+                    @if($event->description)<p class="mt-1 whitespace-pre-line text-sm text-gray-700">{{ $event->description }}</p>@endif
+                </div>
+                <span class="rounded px-2 py-0.5 text-xs font-medium" style="{{ $event->colorStyle() }}">{{ $event->typeLabel() }}</span>
+            </div>
+            @if($event->rsvp)
+                <p class="mt-2 text-sm text-gray-700">
+                    @if($pr)Deine Rückmeldung: <strong>{{ $pr->label() }}</strong>@else Noch keine Rückmeldung von dir.@endif
+                </p>
+                @if($event->rsvp_deadline)
+                    <p class="text-xs {{ $event->pastDeadline() && ! $pr ? 'text-fw-red' : 'text-gray-500' }}">Bitte bis {{ $event->rsvp_deadline->copy()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') }} Uhr</p>
+                @endif
+                @if($event->acceptsResponses())
+                    <input type="text" wire:model="comments.p{{ $event->id }}" maxlength="400" placeholder="Bemerkung (optional)" class="mt-2 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-fw-red focus:ring-fw-red">
+                    <div class="mt-2 grid grid-cols-3 gap-2">
+                        @foreach(['yes' => ['Zusage', 'bg-green-600'], 'maybe' => ['Vielleicht', 'bg-amber-500'], 'no' => ['Absage', 'bg-gray-600']] as $status => [$label, $color])
+                            <button type="button" wire:click="respondAsParent({{ $event->id }}, '{{ $status }}')"
+                                    class="rounded-lg px-3 py-2 text-sm font-semibold text-white {{ $color }} {{ $pr?->status === $status ? 'ring-2 ring-offset-2 ring-gray-900' : 'opacity-80 hover:opacity-100' }}">{{ $label }}</button>
+                        @endforeach
+                    </div>
+                @else
+                    <p class="text-xs text-gray-500">Eine Rückmeldung ist nicht mehr möglich.</p>
+                @endif
+                @error('p'.$event->id)<p class="mt-1 text-sm text-red-600">{{ $message }}</p>@enderror
+            @endif
+        </div>
+    @endforeach
+
     @forelse($events as $event)
         @php($r = $event->responses->first())
         <div class="rounded-xl border border-gray-100 p-3" wire:key="pe-{{ $event->id }}">

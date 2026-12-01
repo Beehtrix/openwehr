@@ -6,6 +6,7 @@ use App\Models\Guardian;
 use App\Models\User;
 use App\Services\MagicLinkService;
 use App\Services\ParentAccess;
+use App\Support\Audience;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
@@ -88,6 +89,6 @@ class FeedService
     /** HMAC with the app key: the hash alone doesn't reveal the address */
     private static function parentHash(string $email): string
     {
-        return hash_hmac('sha256', MagicLinkService::normalize($email), (string) config('app.key'));
+        return Audience::parentHash($email);
     }
 }

@@ -3,6 +3,7 @@
 namespace Modules\Kalender\src\Livewire;
 
 use App\Services\ParentAccess;
+use App\Support\Audience;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -19,7 +20,7 @@ class ParentEvents extends Component
     #[Locked]
     public int $childId;
 
-    /** @var array<int, string> comment per event */
+    /** @var array<int|string, string> comment per event (key p<id>: the parent's own answer) */
     public array $comments = [];
 
     public ?string $flash = null;
@@ -55,6 +56,24 @@ class ParentEvents extends Component
         $this->flash = 'Rückmeldung für „'.$event->title.'“ gespeichert.';
     }
 
+    /** "Eltern der Abteilung": the parent answers for themselves */
+    public function respondAsParent(int $eventId, string $status, EventService $events): void
+    {
+        $this->resetErrorBag();
+        $guardian = app(ParentAccess::class)->guardianFor($this->childId);
+        $event = $this->parentEvents()->firstWhere('id', $eventId);
+        abort_unless($guardian && $event, 404);
+
+        try {
+            $events->respondAsParent($event, $guardian, $status, $this->comments['p'.$eventId] ?? null);
+        } catch (ValidationException $e) {
+            $this->addError('p'.$eventId, collect($e->errors())->flatten()->first());
+
+            return;
+        }
+        $this->flash = 'Deine Rückmeldung für „'.$event->title.'“ ist gespeichert.';
+    }
+
     public function newFeed(FeedService $feeds): void
     {
         $feeds->regenerateParent((string) app(ParentAccess::class)->email());
@@ -70,6 +89,16 @@ class ParentEvents extends Component
             ->with(['place', 'responses' => fn ($q) => $q->where('user_id', $this->childId)])->limit(40)->get();
     }
 
+    /** Termine for the parents of the child's Abteilungen (e.g. Elternabend), with the parent's own answer */
+    private function parentEvents()
+    {
+        $child = app(ParentAccess::class)->child($this->childId);
+        $hash = Audience::parentHash((string) app(ParentAccess::class)->email());
+
+        return Event::forParentsOf($child)->upcoming()->where('starts_at', '<', now()->addMonths(6))
+            ->with(['place', 'parentGroups', 'parentResponses' => fn ($q) => $q->where('parent_hash', $hash)])->limit(20)->get();
+    }
+
     public function render(FeedService $feeds)
     {
         $parents = app(ParentAccess::class);
@@ -77,6 +106,7 @@ class ParentEvents extends Component
         return view('kalender::livewire.parent-events', [
             'child' => $parents->child($this->childId),
             'events' => $this->events(),
+            'parentEvents' => $this->parentEvents(),
             'feedUrl' => $this->showFeed ? $feeds->parentUrl((string) $parents->email()) : null,
         ]);
     }
