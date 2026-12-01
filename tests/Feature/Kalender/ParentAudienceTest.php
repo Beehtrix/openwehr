@@ -6,6 +6,7 @@ use App\Support\Audience;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Modules\Kalender\src\Livewire\EventDetail;
 use Modules\Kalender\src\Livewire\EventForm;
@@ -16,6 +17,7 @@ use Modules\Kalender\src\Notifications\EventCreatedNotification;
 use Modules\Kalender\src\Notifications\GuardianCopyNotification;
 use Modules\Kalender\src\Notifications\ParentEventNotification;
 use Modules\Kalender\src\Services\EventService;
+use Modules\Kalender\src\Services\FeedService;
 
 require_once __DIR__.'/Helpers.php';
 
@@ -115,11 +117,11 @@ test('parents answer by the signed link, once per address, and only for their ow
     // Not a parent of the Abteilung: nothing; without signature: refused
     $this->get(ParentEventNotification::url($event, $this->dad))->assertNotFound();
     $this->get(route('kalender.parent-response', ['event' => $event->id, 'guardian' => $this->mum->id]))->assertForbidden();
-    expect(fn () => app(EventService::class)->respondAsParent($event, $this->dad, 'yes'))->toThrow(Illuminate\Validation\ValidationException::class);
+    expect(fn () => app(EventService::class)->respondAsParent($event, $this->dad, 'yes'))->toThrow(ValidationException::class);
 
     // After the start no answer any more
     $this->travelTo(Carbon::parse('2027-06-15 19:30', 'Europe/Berlin'));
-    expect(fn () => app(EventService::class)->respondAsParent($event, $this->mum, 'no'))->toThrow(Illuminate\Validation\ValidationException::class);
+    expect(fn () => app(EventService::class)->respondAsParent($event, $this->mum, 'no'))->toThrow(ValidationException::class);
 });
 
 test('parents see the Termin in the Eltern-Bereich and the Terminverwaltung sees their answers', function () {
@@ -175,7 +177,7 @@ test('the Terminverwaltung picks "Eltern der Abteilung" in the form', function (
 
 test('the parent Kalender-Abo has the Termine for the parents too', function () {
     $event = elternabend();
-    $raw = app(Modules\Kalender\src\Services\FeedService::class)->parentUrl('petra@example.com');
+    $raw = app(FeedService::class)->parentUrl('petra@example.com');
 
     $this->get($raw)->assertOk()->assertSee('Elternabend');
 });
