@@ -43,7 +43,9 @@ class PushReach
 
     public function mayRemind(User $user): bool
     {
-        return $user->push_reminded_at === null || $user->push_reminded_at->lt(now()->subDays(self::REMIND_DAYS));
+        $remindedAt = Carbon::make($user->push_reminded_at);
+
+        return $remindedAt === null || $remindedAt->lt(now()->subDays(self::REMIND_DAYS));
     }
 
     /**
