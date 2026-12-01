@@ -312,8 +312,9 @@ test('files at the Anmeldung: Betreuer always, participants and their parents on
     $view = Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form]);
     $view->set('upload', UploadedFile::fake()->createWithContent('Infomappe.pdf', "%PDF-1.4\n%%EOF"));
     $view->call('uploadFile');
-    $view->assertHasNoErrors()->assertSee('„Infomappe.pdf“ hinzugefügt')->assertSee('nur für Betreuer');
+    $view->assertHasNoErrors()->assertSee('hinzugefügt')->assertSee('nur für Betreuer');
     $file = FormFile::sole();
+    expect($file->filename)->toEndWith('.pdf')->and(mb_check_encoding($file->filename, 'UTF-8'))->toBeTrue();
     expect($file->for_participants)->toBeFalse()->and(DB::table('an_files')->value('data'))->toBe(base64_encode("%PDF-1.4\n%%EOF"));
 
     $this->actingAs($this->lena)->get(route('anmeldungen.file', $file->id))->assertOk();

@@ -408,13 +408,15 @@ class RegistrationService
     public function addFile(Form $form, UploadedFile $file, bool $forParticipants, User $by): FormFile
     {
         $this->assertManager($by);
-        $extension = mb_strtolower($file->getClientOriginalExtension());
+        // The browser's name is untrusted text: keep it valid UTF-8 for the database, the page and JSON
+        $name = mb_substr(trim(mb_scrub($file->getClientOriginalName(), 'UTF-8')), 0, 200);
+        $extension = mb_strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if (! in_array($extension, FileResponse::allowedExtensions(), true) || $file->getSize() > FormFile::MAX_KB * 1024) {
-            throw ValidationException::withMessages(['upload' => '„'.$file->getClientOriginalName().'“: bitte PDF, Office-Datei oder Bild bis 10 MB.']);
+            throw ValidationException::withMessages(['upload' => '„'.$name.'“: bitte PDF, Office-Datei oder Bild bis 10 MB.']);
         }
 
         return $form->files()->create([
-            'filename' => mb_substr($file->getClientOriginalName(), 0, 200), 'mime' => mb_substr($file->getMimeType() ?: 'application/octet-stream', 0, 120),
+            'filename' => $name, 'mime' => mb_substr($file->getMimeType() ?: 'application/octet-stream', 0, 120),
             'size' => (int) $file->getSize(), 'data' => base64_encode((string) file_get_contents($file->getRealPath())),
             'for_participants' => $forParticipants, 'uploaded_by' => $by->id,
         ]);
