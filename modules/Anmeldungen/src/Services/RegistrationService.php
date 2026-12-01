@@ -410,9 +410,13 @@ class RegistrationService
         $this->assertManager($by);
         // The browser's name is untrusted text: keep it valid UTF-8 for the database, the page and JSON
         $name = mb_substr(trim(mb_scrub($file->getClientOriginalName(), 'UTF-8')), 0, 200);
-        $extension = mb_strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        $extension = mb_strtolower($file->getClientOriginalExtension());
         if (! in_array($extension, FileResponse::allowedExtensions(), true) || $file->getSize() > FormFile::MAX_KB * 1024) {
-            throw ValidationException::withMessages(['upload' => '„'.$name.'“: bitte PDF, Office-Datei oder Bild bis 10 MB.']);
+            throw ValidationException::withMessages(['upload' => 'Bitte PDF, Office-Datei oder Bild bis 10 MB.']);
+        }
+        // FileResponse serves by the name's extension, so it must be the one checked here
+        if (mb_strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== $extension || ! preg_match('/^[\p{L}\p{N}]/u', $name)) {
+            $name = 'Datei.'.$extension;
         }
 
         return $form->files()->create([
