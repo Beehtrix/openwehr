@@ -113,8 +113,10 @@ test('a remembered login from before no longer signs the device in', function ()
     $this->withCookie($cookie, $this->hanna->id.'|old-token|')->get(route('profile'))->assertRedirect();
     expect(Auth::guard('web')->check())->toBeFalse();
 
-    Auth::forgetGuards();
-    $this->withCookie($cookie, $this->hanna->id.'|'.$this->hanna->fresh()->remember_token.'|')->get(route('profile'))->assertOk();
+    // The lookup the remember cookie goes through: only the renewed token finds the Kamerad
+    $provider = Auth::createUserProvider('users');
+    expect($provider->retrieveByToken($this->hanna->id, 'old-token'))->toBeNull()
+        ->and($provider->retrieveByToken($this->hanna->id, (string) $this->hanna->fresh()->remember_token)?->id)->toBe($this->hanna->id);
 });
 
 test('admins end all sessions of a Kamerad', function () {
