@@ -1,4 +1,7 @@
 <div class="max-w-4xl mx-auto py-6 space-y-8">
+    {{-- Until the app is on the home screen (and push on in it) --}}
+    <livewire:dashboard.install-app />
+
     {{-- Full-width cards from the modules on top, e.g. the notices --}}
     @foreach($topCards as $card){!! $card !!}@endforeach
 

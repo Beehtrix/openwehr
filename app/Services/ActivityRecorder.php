@@ -56,7 +56,7 @@ class ActivityRecorder
     ];
 
     /** Changes of only these fields are bookkeeping, not worth an entry */
-    private const BOOKKEEPING = '/^(updated_at|created_at|last_login_at|last_seen_at|last_synced_at|remember_token|.*_reminded_at|.*_sent_at|.*_mailed_at|reminder_sent_at|sort_order|modules_locked)$/';
+    private const BOOKKEEPING = '/^(updated_at|created_at|last_login_at|last_seen_at|last_synced_at|remember_token|.*_reminded_at|.*_sent_at|.*_mailed_at|reminder_sent_at|sort_order|modules_locked|app_installed_at)$/';
 
     /** Never written to the log */
     private const SECRET = '/password|token|secret|hash$|_key$|^data$|^value$|signature|^photo$|^receipt$/i';
