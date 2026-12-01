@@ -47,8 +47,11 @@ class PushService
         return $this->keys()['publicKey'];
     }
 
-    /** @param  array{endpoint?: string, keys?: array{p256dh?: string, auth?: string}}  $subscription  from PushSubscription.toJSON() in the browser */
-    public function subscribe(User $user, array $subscription, ?string $device = null): PushSubscription
+    /**
+     * @param  array{endpoint?: string, keys?: array{p256dh?: string, auth?: string}}  $subscription  from PushSubscription.toJSON() in the browser
+     * @param  ?string  $sessionId  the login session of the device: ending it ("Auf allen Geräten abmelden") removes the push too
+     */
+    public function subscribe(User $user, array $subscription, ?string $device = null, ?string $sessionId = null): PushSubscription
     {
         $endpoint = (string) ($subscription['endpoint'] ?? '');
         $key = (string) ($subscription['keys']['p256dh'] ?? '');
@@ -59,7 +62,7 @@ class PushService
 
         return PushSubscription::updateOrCreate(['endpoint_hash' => hash('sha256', $endpoint)], [
             'user_id' => $user->id, 'endpoint' => $endpoint, 'public_key' => $key, 'auth_token' => $auth,
-            'device' => $device ? Str::limit($device, 140, '') : null,
+            'device' => $device ? Str::limit($device, 140, '') : null, 'session_id' => $sessionId,
         ]);
     }
 

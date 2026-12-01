@@ -4,6 +4,7 @@ namespace App\Filament\Resources\UserResource\Pages;
 
 use App\Filament\Resources\UserResource;
 use App\Models\User;
+use App\Services\DeviceSessions;
 use App\Services\ParentAccess;
 use App\Services\ParentOnlyAccount;
 use Filament\Actions;
@@ -30,6 +31,24 @@ class EditUser extends EditRecord
                     $action->success();
                 }),
             UserResource::transferDeleteAction(Actions\Action::make('transfer_delete')),
+            // Lost or stolen phone: signs the Kamerad out everywhere (sessions, remembered logins, push devices)
+            Actions\Action::make('end_sessions')
+                ->label('Alle Sitzungen beenden')
+                ->icon('heroicon-o-arrow-right-start-on-rectangle')
+                ->color('gray')
+                ->visible(fn (User $record) => $record->isNot(auth()->user()))
+                ->requiresConfirmation()
+                ->modalHeading('Alle Sitzungen beenden?')
+                ->modalDescription(fn (User $record) => $record->name.' wird auf allen Geräten abgemeldet und bekommt keine Push-Benachrichtigungen mehr, bis sie auf einem Gerät wieder eingeschaltet werden. Anmelden geht danach wie gewohnt per Link oder Code.')
+                ->modalSubmitActionLabel('Sitzungen beenden')
+                ->action(function (User $record) {
+                    $by = auth()->user();
+                    abort_unless($by instanceof User && $by->is_admin, 403);
+                    $ended = app(DeviceSessions::class)->endAll($record, $by);
+                    Notification::make()->title('Sitzungen beendet')
+                        ->body($record->name.' ist auf allen Geräten abgemeldet ('.$ended.' '.($ended === 1 ? 'Sitzung' : 'Sitzungen').').')
+                        ->success()->send();
+                }),
             // An account made only so a parent can sign in: becomes the Eltern-Login with the same address
             Actions\Action::make('parent_only')
                 ->label('Nur Elternteil')
