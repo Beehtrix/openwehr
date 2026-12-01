@@ -9,30 +9,45 @@ use App\Models\User;
 use App\Services\ActivityRecorder;
 use App\Services\ModuleRegistry;
 use App\Support\Audience;
-use App\Support\Csv;
+use App\Support\FileResponse;
 use App\Support\SignatureImage;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification as Notifier;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Modules\Anmeldungen\src\Models\Form;
+use Modules\Anmeldungen\src\Models\FormFile;
+use Modules\Anmeldungen\src\Models\ListSend;
 use Modules\Anmeldungen\src\Models\Registration;
 use Modules\Anmeldungen\src\Notifications\FormOpenedNotification;
 use Modules\Anmeldungen\src\Notifications\GuardianFormNotification;
+use Modules\Anmeldungen\src\Notifications\ParticipantListNotification;
 use Throwable;
 
 /**
  * Anmeldungen & Einverständnisse: forms, registrations and their signatures. Every change goes through
  * here. A Kamerad registers themselves; members with Erziehungsberechtigten are registered by them in the
  * Eltern-Bereich when the form asks for it (guardian_required). Health answers are wiped after the event.
+ * Betreuer (helpers) of a form see the Namensliste with the fields released for them, its files, and get
+ * the Teilnehmerliste as PDF by mail.
  */
 class RegistrationService
 {
     public const MODULE = 'anmeldungen';
 
     public const ROLE = 'organisator';
+
+    /** Free addresses per Teilnehmerliste mail, and mails per form and hour */
+    public const MAX_ADDRESSES = 10;
+
+    public const SENDS_PER_HOUR = 10;
 
     public static function canManage(User $user): bool
     {
@@ -49,18 +64,18 @@ class RegistrationService
      */
     public static function template(): array
     {
-        $field = fn (string $label, string $type, bool $required = false, bool $health = false, array $options = [], ?string $help = null) => ['key' => Str::slug($label, '_'), 'label' => $label, 'type' => $type, 'required' => $required, 'health' => $health, 'options' => $options, 'help' => $help];
+        $field = fn (string $label, string $type, bool $required = false, bool $health = false, array $options = [], ?string $help = null, bool $helper = false) => ['key' => Str::slug($label, '_'), 'label' => $label, 'type' => $type, 'required' => $required, 'health' => $health, 'helper' => $helper, 'options' => $options, 'help' => $help];
 
         return [
             'fields' => [
-                $field('Notfallkontakt während der Fahrt (Name)', 'text', true),
-                $field('Telefon Notfallkontakt', 'phone', true),
-                $field('Weitere erreichbare Person mit Telefon', 'text'),
+                $field('Notfallkontakt während der Fahrt (Name)', 'text', true, helper: true),
+                $field('Telefon Notfallkontakt', 'phone', true, helper: true),
+                $field('Weitere erreichbare Person mit Telefon', 'text', helper: true),
                 $field('Regelmäßige Medikamente mit Dosierung und Uhrzeit', 'textarea', false, true, [], 'Medikamente bitte persönlich übergeben. Ohne Angabe werden keine Medikamente ausgegeben.'),
                 $field('Allergien, Unverträglichkeiten, gesundheitliche Einschränkungen', 'textarea', false, true),
                 $field('Krankenkasse', 'text', false, true),
-                $field('Schwimmer', 'yesno', true),
-                $field('Darf sich in der Freizeit von der Gruppe entfernen', 'choice', true, false, ['allein', 'mindestens zu zweit', 'nur mit Betreuer']),
+                $field('Schwimmer', 'yesno', true, helper: true),
+                $field('Darf sich in der Freizeit von der Gruppe entfernen', 'choice', true, false, ['allein', 'mindestens zu zweit', 'nur mit Betreuer'], helper: true),
                 $field('Fotos dürfen veröffentlicht werden', 'yesno', true),
             ],
             'consents' => [
@@ -105,7 +120,7 @@ class RegistrationService
             }
             $keys[] = $key;
             $fields[] = ['key' => $key, 'label' => mb_substr($label, 0, 200), 'type' => $type, 'required' => (bool) ($f['required'] ?? false),
-                'health' => (bool) ($f['health'] ?? false), 'options' => $options, 'help' => filled($f['help'] ?? null) ? mb_substr(trim((string) $f['help']), 0, 300) : null];
+                'health' => (bool) ($f['health'] ?? false), 'helper' => (bool) ($f['helper'] ?? false), 'options' => $options, 'help' => filled($f['help'] ?? null) ? mb_substr(trim((string) $f['help']), 0, 300) : null];
         }
 
         $consents = [];
@@ -142,22 +157,30 @@ class RegistrationService
             'purge_days' => max(0, min(365, (int) ($data['purge_days'] ?? 14))),
         ];
 
-        if ($form) {
-            $form->update($values);
+        return DB::transaction(function () use ($form, $values, $by, $data) {
+            if ($form) {
+                $form->update($values);
+            } else {
+                $form = Form::create($values + ['status' => 'draft', 'created_by' => $by->id]);
+            }
+            if (array_key_exists('helper_ids', $data)) {
+                $form->helpers()->sync(User::active()->whereIn('id', array_map('intval', (array) $data['helper_ids']))->pluck('id')->all());
+            }
 
             return $form;
-        }
-
-        return Form::create($values + ['status' => 'draft', 'created_by' => $by->id]);
+        });
     }
 
-    /** A copy for the next Fahrt: fields, declarations and audience, without dates and registrations */
+    /** A copy for the next Fahrt: fields, declarations, audience and Betreuer, without dates, files and registrations */
     public function duplicate(Form $form, User $by): Form
     {
         $this->assertManager($by);
 
-        return Form::create($form->only(['description', 'location', 'fields', 'consents', 'group_ids', 'function_ids', 'user_ids', 'require_signature', 'guardian_required', 'member_signature', 'max_participants', 'purge_days'])
+        $copy = Form::create($form->only(['description', 'location', 'fields', 'consents', 'group_ids', 'function_ids', 'user_ids', 'require_signature', 'guardian_required', 'member_signature', 'max_participants', 'purge_days'])
             + ['title' => mb_substr($form->title.' (Kopie)', 0, 150), 'status' => 'draft', 'created_by' => $by->id]);
+        $copy->helpers()->sync($form->helpers()->pluck('users.id')->all());
+
+        return $copy;
     }
 
     /** Open the Anmeldung: the Kameraden of the audience (and their Erziehungsberechtigten) are told */
@@ -200,14 +223,16 @@ class RegistrationService
 
     /**
      * @return EloquentCollection<int, User> active Kameraden the form is meant for (App\Support\Audience: its Abteilungen,
-     *                                       Funktionen and Kameraden by name, everyone if none) who can register or be registered (reaches())
+     *                                       Funktionen and Kameraden by name, everyone if none) who can register or be registered (reaches()).
+     *                                       The Betreuer are left out: they go along, they aren't asked to register.
      */
     public function audience(Form $form): EloquentCollection
     {
         $users = Audience::users(null, collect($form->group_ids), collect($form->function_ids ?? []), collect($form->user_ids ?? []));
         $users->loadExists('guardians');
+        $helpers = $form->helpers()->pluck('users.id')->all();
 
-        return $users->filter(fn (User $u) => $this->reaches($form, $u))->values();
+        return $users->filter(fn (User $u) => ! in_array($u->id, $helpers, true) && $this->reaches($form, $u))->values();
     }
 
     public function isFor(Form $form, User $member): bool
@@ -329,26 +354,152 @@ class RegistrationService
         return $count;
     }
 
-    /** Teilnehmerliste for Excel: every field, health answers while they exist, who signed */
-    public function csv(Form $form, User $by): string
+    // ─── Betreuer, Teilnehmerliste and files ──────────────────────────────────
+
+    /** Organisers and the Betreuer of the form see its Namensliste and all its files */
+    public function mayViewHelperList(Form $form, User $user): bool
+    {
+        return self::canManage($user) || ($user->is_active && $form->status !== 'draft' && $form->hasHelper($user));
+    }
+
+    /** The fields a user may see in the list: organisers all, Betreuer the released ones */
+    public function listFieldsFor(Form $form, User $user): array
+    {
+        return self::canManage($user) ? $form->fields : $form->helperFields();
+    }
+
+    /** @return Collection<int, Registration> the registered participants, by name */
+    public function participants(Form $form): Collection
+    {
+        return $form->registrations()->where('status', 'registered')->with(['user', 'form'])->get()
+            ->sortBy(fn (Registration $r) => $r->user->name)->values();
+    }
+
+    /** A file: organisers and Betreuer always; participants (registered) when it is meant for them */
+    public function mayViewFile(FormFile $file, User $user): bool
+    {
+        $form = $file->form;
+        if ($this->mayViewHelperList($form, $user)) {
+            return true;
+        }
+
+        return $file->for_participants && $form->status !== 'draft' && $this->isRegistered($form, $user);
+    }
+
+    public function isRegistered(Form $form, User $member): bool
+    {
+        return Registration::where('form_id', $form->id)->where('user_id', $member->id)->where('status', 'registered')->exists();
+    }
+
+    /** @return EloquentCollection<int, FormFile> the files $user sees at the form: all for organisers and Betreuer, registered participants theirs */
+    public function filesFor(Form $form, User $user): EloquentCollection
+    {
+        if ($this->mayViewHelperList($form, $user)) {
+            return $form->files()->orderBy('filename')->get();
+        }
+        if ($form->status === 'draft' || ! $this->isRegistered($form, $user)) {
+            return new EloquentCollection;
+        }
+
+        return $form->files()->where('for_participants', true)->orderBy('filename')->get();
+    }
+
+    /** Upload a file (Infomappe, packing list …) to the form; PDF, Office files and pictures up to 10 MB */
+    public function addFile(Form $form, UploadedFile $file, bool $forParticipants, User $by): FormFile
     {
         $this->assertManager($by);
-        app(ActivityRecorder::class)->record('exported', Form::class, $form->id, $form->title.' – Teilnehmerliste exportiert');
-
-        $out = fopen('php://temp', 'r+');
-        fwrite($out, "\xEF\xBB\xBF");
-        Csv::put($out, ['Name', 'Abteilungen', 'Status', 'Angemeldet am', 'Unterschrieben von', ...array_column($form->fields, 'label'), 'Erklärungen bestätigt'], ';');
-        foreach ($form->registrations()->with(['user.groups', 'form'])->get()->sortBy(fn (Registration $r) => $r->user->name) as $r) {
-            Csv::put($out, [
-                $r->user->name, $r->user->groups->pluck('name')->implode(', '), $r->isActive() ? 'angemeldet' : 'abgemeldet',
-                $r->signed_at->copy()->setTimezone('Europe/Berlin')->format('d.m.Y H:i'), $r->signer_name,
-                ...array_map(fn (array $f) => $r->answerLabel($f), $form->fields),
-                count($r->consents ?? []) >= count($form->consents) ? 'ja' : 'nein',
-            ], ';');
+        $extension = mb_strtolower($file->getClientOriginalExtension());
+        if (! in_array($extension, FileResponse::allowedExtensions(), true) || $file->getSize() > FormFile::MAX_KB * 1024) {
+            throw ValidationException::withMessages(['upload' => '„'.$file->getClientOriginalName().'“: bitte PDF, Office-Datei oder Bild bis 10 MB.']);
         }
-        rewind($out);
 
-        return (string) stream_get_contents($out);
+        return $form->files()->create([
+            'filename' => mb_substr($file->getClientOriginalName(), 0, 200), 'mime' => mb_substr($file->getMimeType() ?: 'application/octet-stream', 0, 120),
+            'size' => (int) $file->getSize(), 'data' => base64_encode((string) file_get_contents($file->getRealPath())),
+            'for_participants' => $forParticipants, 'uploaded_by' => $by->id,
+        ]);
+    }
+
+    public function setFileForParticipants(FormFile $file, bool $forParticipants, User $by): void
+    {
+        $this->assertManager($by);
+        $file->update(['for_participants' => $forParticipants]);
+    }
+
+    public function deleteFile(FormFile $file, User $by): void
+    {
+        $this->assertManager($by);
+        $file->delete();
+    }
+
+    /**
+     * "Teilnehmerliste senden": the list with the fields released for the Betreuer goes as PDF to the Betreuer
+     * and to free addresses (e.g. an authority that asks for it). The PDF is made for the mail and not
+     * stored; who sent it when to whom is kept in an_list_sends and the activity log.
+     *
+     * @return list<string> the recipients
+     */
+    public function sendList(Form $form, User $by, bool $toHelpers, string $addresses = ''): array
+    {
+        $this->assertManager($by);
+        $free = $this->parseAddresses($addresses);
+        $helpers = $toHelpers ? $form->helpers()->where('is_active', true)->whereNotNull('email')->orderBy('name')->get() : collect();
+        if ($free === [] && $helpers->isEmpty()) {
+            throw ValidationException::withMessages(['sendTo' => $toHelpers ? 'Es ist kein Betreuer mit E-Mail-Adresse eingetragen; bitte eine Adresse angeben.' : 'Bitte mindestens eine Adresse angeben.']);
+        }
+        $key = 'anmeldungen-list:'.$form->id;
+        if (RateLimiter::tooManyAttempts($key, self::SENDS_PER_HOUR)) {
+            throw ValidationException::withMessages(['sendTo' => 'Die Liste wurde in der letzten Stunde oft verschickt. Bitte später noch einmal.']);
+        }
+        RateLimiter::hit($key, 3600);
+
+        $participants = $this->participants($form);
+        $notification = new ParticipantListNotification($form, $this->listPdf($form, $participants), $by->name, $participants->count());
+
+        $recipients = [];
+        foreach ($helpers as $helper) {
+            $this->notify($helper, $notification);
+            $recipients[] = $helper->name.' <'.$helper->email.'>';
+        }
+        foreach ($free as $address) {
+            $this->notify(Notifier::route('mail', $address), $notification);
+            $recipients[] = $address;
+        }
+
+        ListSend::create(['form_id' => $form->id, 'sent_by' => $by->id, 'sent_by_name' => $by->name, 'recipients' => $recipients,
+            'participants' => $participants->count(), 'sent_at' => now()]);
+        app(ActivityRecorder::class)->record('exported', Form::class, $form->id, $form->title.' – Teilnehmerliste an '.implode(', ', $recipients).' verschickt');
+
+        return $recipients;
+    }
+
+    /** The PDF of the Teilnehmerliste with the fields released for the Betreuer (what the Betreuer print, as A4 landscape) */
+    public function listPdf(Form $form, ?Collection $participants = null): string
+    {
+        return Pdf::loadView('anmeldungen::pdf.participants', [
+            'form' => $form,
+            'fields' => $form->helperFields(),
+            'registrations' => $participants ?? $this->participants($form),
+            'helpers' => $form->helpers()->orderBy('name')->get(),
+        ])->setPaper('a4', 'landscape')->output();
+    }
+
+    /**
+     * @return list<string> lower-case addresses, separated by comma, semicolon, space or line
+     */
+    private function parseAddresses(string $addresses): array
+    {
+        $list = array_values(array_unique(array_filter(array_map(fn ($a) => mb_strtolower(trim($a)), preg_split('/[\s,;]+/', $addresses) ?: []))));
+        if (count($list) > self::MAX_ADDRESSES) {
+            throw ValidationException::withMessages(['sendTo' => 'Bitte höchstens '.self::MAX_ADDRESSES.' Adressen angeben.']);
+        }
+        foreach ($list as $address) {
+            if (mb_strlen($address) > 255 || filter_var($address, FILTER_VALIDATE_EMAIL) === false) {
+                throw ValidationException::withMessages(['sendTo' => '„'.$address.'“ ist keine gültige E-Mail-Adresse.']);
+            }
+        }
+
+        return $list;
     }
 
     // ─── helpers ─────────────────────────────────────────────────────────────

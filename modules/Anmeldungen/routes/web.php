@@ -1,11 +1,24 @@
 <?php
 
+use App\Services\ModuleRegistry;
+use App\Services\ParentAccess;
+use App\Support\FileResponse;
 use Illuminate\Support\Facades\Route;
 use Modules\Anmeldungen\src\Livewire\FormEditor;
 use Modules\Anmeldungen\src\Livewire\FormList;
 use Modules\Anmeldungen\src\Livewire\FormView;
 use Modules\Anmeldungen\src\Models\Form;
+use Modules\Anmeldungen\src\Models\FormFile;
 use Modules\Anmeldungen\src\Services\RegistrationService;
+
+// Eltern-Bereich: a file meant for the participants of an Anmeldung one of the parent's children is registered for
+Route::get('/eltern/anmeldungen/datei/{file}', function (FormFile $file, RegistrationService $service) {
+    abort_unless(app(ModuleRegistry::class)->isActive(RegistrationService::MODULE), 404);
+    abort_unless($file->for_participants && $file->form->status !== 'draft'
+        && app(ParentAccess::class)->children()->contains(fn ($child) => $service->isRegistered($file->form, $child)), 404);
+
+    return FileResponse::make($file->bytes(), $file->filename);
+})->middleware(['parent', 'throttle:60,1'])->whereNumber('file')->name('anmeldungen.parent-file');
 
 Route::prefix('anmeldungen')->name('anmeldungen.')->middleware(['auth', 'active', 'module:anmeldungen'])->group(function () {
     Route::get('/', FormList::class)->name('index');
@@ -13,20 +26,18 @@ Route::prefix('anmeldungen')->name('anmeldungen.')->middleware(['auth', 'active'
     Route::get('/{form}', FormView::class)->whereNumber('form')->name('show');
     Route::get('/{form}/bearbeiten', FormEditor::class)->whereNumber('form')->middleware('can:anmeldungen-manage')->name('edit');
 
-    // Teilnehmerliste for Excel and for the folder on the trip (emergency numbers, health answers while they exist)
-    Route::middleware('can:anmeldungen-manage')->whereNumber('form')->group(function () {
-        Route::get('/{form}/teilnehmer.csv', function (Form $form, RegistrationService $service) {
-            return response($service->csv($form, auth()->user()), 200, [
-                'Content-Type' => 'text/csv; charset=utf-8',
-                'Content-Disposition' => 'attachment; filename="anmeldungen-'.$form->id.'.csv"',
-                'Cache-Control' => 'no-store',
-            ]);
-        })->name('export');
-        Route::get('/{form}/drucken', function (Form $form) {
-            return view('anmeldungen::pages.print', [
-                'form' => $form,
-                'registrations' => $form->registrations()->where('status', 'registered')->with('user')->get()->sortBy(fn ($r) => $r->user->name)->values(),
-            ]);
-        })->name('print');
-    });
+    // Teilnehmerliste for the folder on the trip: organisers with every field (health answers while they
+    // exist), Betreuer with the fields released for them
+    Route::get('/{form}/drucken', function (Form $form, RegistrationService $service) {
+        return view('anmeldungen::pages.print', [
+            'form' => $form,
+            'fields' => $service->listFieldsFor($form, auth()->user()),
+            'registrations' => $service->participants($form),
+            'helpers' => $form->helpers()->orderBy('name')->get(),
+        ]);
+    })->whereNumber('form')->middleware('can:viewList,form')->name('print');
+
+    // Files at the Anmeldung (Infomappe …), served only through FileResponse
+    Route::get('/datei/{file}', fn (FormFile $file) => FileResponse::make($file->bytes(), $file->filename))
+        ->whereNumber('file')->middleware(['can:view,file', 'throttle:60,1'])->name('file');
 });

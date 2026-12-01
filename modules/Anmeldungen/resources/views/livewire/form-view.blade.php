@@ -17,7 +17,68 @@
         @if($form->healthFields() !== [])
             <p class="text-xs text-gray-500">Gesundheitsangaben werden verschlüsselt gespeichert und {{ $form->purgeDate() ? 'am '.$form->purgeDate()->format('d.m.Y') : $form->purge_days.' Tage nach der Veranstaltung' }} gelöscht.@if($form->health_purged_at) Sie sind bereits gelöscht.@endif</p>
         @endif
+        @if($helpers->isNotEmpty())
+            <p class="text-sm text-gray-700"><span class="font-medium">Betreuer:</span> {{ $helpers->pluck('name')->implode(', ') }}</p>
+        @endif
     </div>
+
+    @if($files->isNotEmpty() || $manager)
+        <section class="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-3">
+            <h2 class="text-base font-semibold text-gray-900">Dateien</h2>
+            @if($files->isEmpty())
+                <p class="text-sm text-gray-500">Noch keine Dateien – z. B. die Infomappe der Veranstaltung.</p>
+            @else
+                <ul class="divide-y divide-gray-100 text-sm">
+                    @foreach($files as $file)
+                        <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2" wire:key="file-{{ $file->id }}">
+                            <a href="{{ route('anmeldungen.file', $file->id) }}" target="_blank" rel="noopener" class="font-medium text-fw-navy underline">{{ $file->filename }}</a>
+                            <span class="text-xs text-gray-500">{{ $file->sizeLabel() }}@if($manager || $helperView) · {{ $file->for_participants ? 'für Betreuer und Teilnehmer' : 'nur für Betreuer' }}@endif</span>
+                            @if($manager)
+                                <span class="ml-auto flex gap-3 text-xs">
+                                    <button type="button" wire:click="toggleFileForParticipants({{ $file->id }})" class="text-fw-navy underline">{{ $file->for_participants ? 'Nur für Betreuer' : 'Auch für Teilnehmer' }}</button>
+                                    <button type="button" wire:click="deleteFile({{ $file->id }})" wire:confirm="„{{ $file->filename }}“ löschen?" class="text-red-700 underline">Löschen</button>
+                                </span>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+            @if($manager)
+                <form wire:submit="uploadFile" class="flex flex-wrap items-center gap-3 text-sm">
+                    <input type="file" wire:model="upload" class="text-sm">
+                    <label class="flex items-center gap-2 text-gray-700"><input type="checkbox" wire:model="uploadForParticipants" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> Auch für Teilnehmer (und deren Eltern)</label>
+                    <button type="submit" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700" wire:loading.attr="disabled" wire:target="upload">Hochladen</button>
+                </form>
+                @error('upload')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+            @endif
+        </section>
+    @endif
+
+    @if($helperView)
+        <section class="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-base font-semibold text-gray-900">Namensliste: {{ $participants->count() }} Teilnehmer</h2>
+                <a href="{{ route('anmeldungen.print', $form) }}" target="_blank" rel="noopener" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700">Drucken</a>
+            </div>
+            <p class="text-xs text-gray-500">Du bist Betreuer. Du siehst die Felder, die der Organisator für Betreuer freigegeben hat. Vertraulich behandeln.</p>
+            <div class="divide-y divide-gray-100">
+                @forelse($participants as $r)
+                    <div class="py-2 text-sm" wire:key="hp-{{ $r->id }}">
+                        <p class="font-medium text-gray-900">{{ $r->user->name }}</p>
+                        @if($helperFields !== [])
+                            <dl class="mt-1 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
+                                @foreach($helperFields as $f)
+                                    <div><dt class="text-xs text-gray-500">{{ $f['label'] }}</dt><dd class="text-gray-900 whitespace-pre-line">{{ $r->answerLabel($f) }}</dd></div>
+                                @endforeach
+                            </dl>
+                        @endif
+                    </div>
+                @empty
+                    <p class="py-2 text-sm text-gray-500">Noch keine Anmeldungen.</p>
+                @endforelse
+            </div>
+        </section>
+    @endif
 
     @if($canRegister)
         <section class="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
@@ -36,7 +97,6 @@
                     <button type="button" wire:click="remind" wire:confirm="Alle, die noch nicht angemeldet sind, erinnern?" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700">Erinnern</button>
                     <button type="button" wire:click="close" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700">Schließen</button>
                 @endif
-                <a href="{{ route('anmeldungen.export', $form) }}" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700">Teilnehmerliste (CSV)</a>
                 <a href="{{ route('anmeldungen.print', $form) }}" target="_blank" rel="noopener" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700">Drucken</a>
                 <button type="button" wire:click="duplicate" class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-semibold text-gray-700">Kopieren</button>
                 <button type="button" wire:click="delete" wire:confirm="Anmeldung mit allen Antworten und Unterschriften löschen?" class="ml-auto text-sm text-red-700 underline">Löschen</button>
@@ -76,6 +136,28 @@
                     <summary class="cursor-pointer text-gray-600">Noch nicht angemeldet ({{ $missing->count() }})</summary>
                     <p class="mt-1 text-gray-500">{{ $missing->pluck('name')->implode(', ') }}</p>
                 </details>
+            @endif
+        </section>
+
+        <section class="rounded-2xl border border-gray-100 bg-white p-5 shadow-sm space-y-3">
+            <h2 class="text-base font-semibold text-gray-900">Teilnehmerliste senden</h2>
+            <p class="text-xs text-gray-500">Verschickt die Liste als PDF – mit den Feldern „für Betreuer sichtbar“{{ $helperFields === [] ? ' (zurzeit keins, also nur Namen)' : ': '.collect($helperFields)->pluck('label')->implode(', ') }}. Das PDF wird nicht gespeichert; der Versand wird protokolliert.</p>
+            <form wire:submit="sendList" class="space-y-2">
+                <label class="flex items-center gap-2 text-sm text-gray-700"><input type="checkbox" wire:model="sendToHelpers" class="rounded border-gray-300 text-fw-red focus:ring-fw-red"> An die Betreuer{{ $helpers->isNotEmpty() ? ' ('.$helpers->pluck('name')->implode(', ').')' : ' (keine eingetragen)' }}</label>
+                <label class="block text-sm text-gray-700" for="an-send-to">Weitere Adressen (z. B. eine Behörde, die die Liste verlangt; mehrere mit Komma)</label>
+                <textarea id="an-send-to" wire:model="sendTo" rows="2" maxlength="2000" placeholder="jugendamt@example.com" class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-fw-red focus:ring-fw-red"></textarea>
+                @error('sendTo')<p class="text-sm text-red-600">{{ $message }}</p>@enderror
+                <button type="submit" wire:confirm="Teilnehmerliste jetzt als PDF verschicken?" class="rounded-lg bg-fw-red px-3 py-1.5 text-sm font-semibold text-white">Teilnehmerliste senden</button>
+            </form>
+            @if($sends->isNotEmpty())
+                <div class="text-sm">
+                    <h3 class="text-xs font-semibold uppercase tracking-wide text-gray-500">Zuletzt verschickt</h3>
+                    <ul class="mt-1 space-y-1 text-gray-700">
+                        @foreach($sends as $send)
+                            <li wire:key="send-{{ $send->id }}">{{ $send->sent_at->copy()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') }} Uhr von {{ $send->sent_by_name }} an {{ implode(', ', $send->recipients) }} ({{ $send->participants }} Teilnehmer)</li>
+                        @endforeach
+                    </ul>
+                </div>
             @endif
         </section>
     @endif

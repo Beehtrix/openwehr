@@ -5,14 +5,16 @@ namespace Modules\Anmeldungen\src\Models;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
  * An Anmeldung for a Fahrt, Zeltlager or Veranstaltung: own fields (Allergien, Schwimmer, Notfallnummer,
- * Fotoerlaubnis …), declarations to accept and how it is signed.
+ * Fotoerlaubnis …), declarations to accept and how it is signed. Betreuer (helpers) see a Namensliste
+ * with the fields marked `helper` ("für Betreuer sichtbar").
  *
- * @property list<array{key: string, label: string, type: string, required: bool, health: bool, options: list<string>, help: ?string}> $fields
+ * @property list<array{key: string, label: string, type: string, required: bool, health: bool, helper?: bool, options: list<string>, help: ?string}> $fields
  * @property list<array{key: string, text: string}> $consents
  * @property list<int> $group_ids
  * @property ?list<int> $function_ids Funktionen of the audience (with sub-functions)
@@ -68,6 +70,24 @@ class Form extends Model
         return $this->hasMany(Registration::class, 'form_id');
     }
 
+    /** @return BelongsToMany<User, $this> Betreuer of the Veranstaltung */
+    public function helpers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'an_form_helpers', 'form_id', 'user_id')->withTimestamps();
+    }
+
+    /** @return HasMany<FormFile, $this> */
+    public function files(): HasMany
+    {
+        return $this->hasMany(FormFile::class, 'form_id');
+    }
+
+    /** @return HasMany<ListSend, $this> */
+    public function listSends(): HasMany
+    {
+        return $this->hasMany(ListSend::class, 'form_id');
+    }
+
     /** @return BelongsTo<User, $this> */
     public function author(): BelongsTo
     {
@@ -94,6 +114,21 @@ class Form extends Model
     public function healthFields(): array
     {
         return array_values(array_filter($this->fields, fn (array $f) => (bool) $f['health']));
+    }
+
+    /**
+     * The fields the organiser released for the Betreuer – health fields only when ticked explicitly too.
+     *
+     * @return list<array{key: string, label: string, type: string, required: bool, health: bool, helper?: bool, options: list<string>, help: ?string}>
+     */
+    public function helperFields(): array
+    {
+        return array_values(array_filter($this->fields, fn (array $f) => (bool) ($f['helper'] ?? false)));
+    }
+
+    public function hasHelper(User $user): bool
+    {
+        return $this->helpers()->whereKey($user->id)->exists();
     }
 
     /** When the health answers are wiped: some days after the end (or the Anmeldeschluss) */

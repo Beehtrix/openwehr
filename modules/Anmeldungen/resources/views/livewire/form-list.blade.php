@@ -23,6 +23,21 @@
         @endforelse
     </section>
 
+    @if($helping->isNotEmpty())
+        <section class="space-y-2">
+            <h2 class="text-sm font-semibold uppercase tracking-wide text-gray-500">Als Betreuer</h2>
+            @foreach($helping as $form)
+                <a href="{{ route('anmeldungen.show', $form) }}" class="flex items-center justify-between gap-3 rounded-2xl border border-gray-100 bg-white p-4 shadow-sm hover:bg-gray-50" wire:key="h-{{ $form->id }}">
+                    <span class="min-w-0">
+                        <span class="block font-semibold text-gray-900">{{ $form->title }}</span>
+                        <span class="block text-sm text-gray-500">{{ collect([$form->dateLabel(), $form->location])->filter()->implode(' · ') }}</span>
+                    </span>
+                    <span class="shrink-0 text-sm text-gray-600">{{ $form->registered_count }} Teilnehmer</span>
+                </a>
+            @endforeach
+        </section>
+    @endif
+
     @if($manager)
         @foreach(['open' => 'Offen', 'draft' => 'Entwürfe', 'closed' => 'Geschlossen'] as $status => $title)
             @if(($all[$status] ?? collect())->isNotEmpty())

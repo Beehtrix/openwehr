@@ -1,9 +1,11 @@
 <?php
 
+use App\Listeners\LogSentMail;
 use App\Models\Group;
 use App\Models\Guardian;
 use App\Models\Module;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -12,13 +14,17 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Modules\Anmeldungen\src\Livewire\FormEditor;
+use Modules\Anmeldungen\src\Livewire\FormList;
 use Modules\Anmeldungen\src\Livewire\FormView;
 use Modules\Anmeldungen\src\Livewire\ParentForms;
 use Modules\Anmeldungen\src\Livewire\RegistrationForm;
 use Modules\Anmeldungen\src\Models\Form;
+use Modules\Anmeldungen\src\Models\FormFile;
+use Modules\Anmeldungen\src\Models\ListSend;
 use Modules\Anmeldungen\src\Models\Registration;
 use Modules\Anmeldungen\src\Notifications\FormOpenedNotification;
 use Modules\Anmeldungen\src\Notifications\GuardianFormNotification;
+use Modules\Anmeldungen\src\Notifications\ParticipantListNotification;
 use Modules\Anmeldungen\src\Services\RegistrationService;
 
 beforeEach(function () {
@@ -85,7 +91,7 @@ test('the organiser builds an Anmeldung from the template, opens it and the righ
 
     // Only organisers manage
     Livewire::actingAs($this->lena)->test(FormEditor::class)->assertForbidden();
-    $this->actingAs($this->lena)->get(route('anmeldungen.export', $form))->assertForbidden();
+    $this->actingAs($this->lena)->get(route('anmeldungen.print', $form))->assertForbidden();
     $this->actingAs($this->other)->get(route('anmeldungen.show', $form))->assertNotFound();
 });
 
@@ -127,11 +133,12 @@ test('Erziehungsberechtigte register the child in the Eltern-Bereich, both sign,
     $r = Registration::sole();
     expect($r->guardian_id)->toBe($this->mum->id)->and($r->signer_name)->toBe('Petra Pumpe')->and($r->member_signature)->not->toBeNull();
 
-    // The organiser sees the list with both signatures, and the CSV
+    // The organiser sees the list with both signatures, and prints it with every field; there is no CSV any more
     Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form])->assertSee('Paul Pumpe')->call('$set', 'showId', $r->id)
-        ->assertSee('Erdnussallergie')->assertSee('data:image/png;base64,', false);
-    $csv = $this->actingAs($this->jugendwart)->get(route('anmeldungen.export', $form))->assertOk()->getContent();
-    expect($csv)->toContain('Paul Pumpe')->toContain('Erdnussallergie')->toContain('Petra Pumpe');
+        ->assertSee('Erdnussallergie')->assertSee('data:image/png;base64,', false)->assertDontSee('CSV');
+    $this->actingAs($this->jugendwart)->get(route('anmeldungen.print', $form))->assertOk()
+        ->assertSee('Paul Pumpe')->assertSee('Erdnussallergie')->assertSee('Petra Pumpe');
+    $this->actingAs($this->jugendwart)->get('/anmeldungen/'.$form->id.'/teilnehmer.csv')->assertNotFound();
 
     // Withdraw: the health answers go at once; after the deadline only organisers can
     $component->call('withdraw')->assertSee('Abgemeldet');
@@ -213,4 +220,119 @@ test('without guardian_required a child without module access is not reached, an
     Auth::guard('guardian')->login($this->mum);
     $this->get(route('parents.child', $this->paul))->assertOk()->assertDontSee('Kameradschaftsabend')->assertDontSee('Jahresabschlussfahrt');
     Livewire::test(RegistrationForm::class, ['formId' => $other->id, 'childId' => $this->paul->id])->call('submit')->assertNotFound();
+});
+
+test('Betreuer see the Namensliste with exactly the released fields; health only when ticked', function () {
+    Notification::fake();
+    $form = fahrt(['member_signature' => false, 'helper_ids' => [$this->lena->id]]);
+    expect($form->helpers->pluck('id')->all())->toBe([$this->lena->id])
+        ->and(collect($form->helperFields())->pluck('label')->all())->toContain('Telefon Notfallkontakt', 'Schwimmer')
+        ->and(collect($form->helperFields())->where('health', true))->toBeEmpty();
+
+    // The Betreuer is left out of the audience: no mail, not "noch nicht angemeldet", no registration form
+    $this->service->open($form, $this->jugendwart);
+    Notification::assertNotSentTo($this->lena, FormOpenedNotification::class);
+    expect($this->service->audience($form)->pluck('id')->all())->not->toContain($this->lena->id);
+
+    $all = array_column($form->consents, 'key');
+    $this->service->register($form, $this->jugendwart, answers($form), $all, signaturePng(), by: $this->jugendwart);
+    $phone = collect($form->fields)->firstWhere('type', 'phone');
+
+    Livewire::actingAs($this->lena)->test(FormView::class, ['form' => $form])
+        ->assertSee('Namensliste: 1 Teilnehmer')->assertSee('Jana Jugendwart')->assertSee('0170 1234567')
+        ->assertDontSee('Erdnussallergie')->assertDontSee('Deine Anmeldung')->assertDontSee('Teilnehmerliste senden');
+    Livewire::actingAs($this->lena)->test(FormList::class)->assertSee('Als Betreuer')->assertSee('Jahresabschlussfahrt');
+    $this->actingAs($this->lena)->get(route('anmeldungen.print', $form))->assertOk()
+        ->assertSee($phone['label'])->assertSee('0170 1234567')->assertDontSee('Erdnussallergie')->assertDontSee('Allergien');
+
+    // A health field ticked "für Betreuer sichtbar" shows up – nothing else changes
+    $fields = $form->fields;
+    foreach ($fields as $i => $f) {
+        if ($f['label'] === 'Allergien, Unverträglichkeiten, gesundheitliche Einschränkungen') {
+            $fields[$i]['helper'] = true;
+        }
+    }
+    $this->service->save(['title' => $form->title, 'fields' => $fields, 'consents' => $form->consents, 'group_ids' => [$this->jf->id]], $this->jugendwart, $form);
+    $this->actingAs($this->lena)->get(route('anmeldungen.print', $form->fresh()))->assertOk()->assertSee('Erdnussallergie')->assertDontSee('Krankenkasse');
+    expect($form->fresh()->helpers)->toHaveCount(1);
+
+    // Kameraden who are neither organiser nor Betreuer get no list
+    $this->actingAs($this->other)->get(route('anmeldungen.print', $form))->assertForbidden();
+
+    // The editor keeps the Betreuer and the flag
+    Livewire::actingAs($this->jugendwart)->test(FormEditor::class, ['form' => $form->fresh()])
+        ->assertSet('helperIds', [(string) $this->lena->id])->assertSet('fields.1.helper', true)
+        ->set('helperIds', [])->call('save')->assertHasNoErrors();
+    expect($form->fresh()->helpers)->toBeEmpty();
+});
+
+test('the Teilnehmerliste goes as PDF to the Betreuer and free addresses, logged, and never stored', function () {
+    Notification::fake();
+    $form = fahrt(['member_signature' => false, 'helper_ids' => [$this->lena->id]]);
+    $this->service->open($form, $this->jugendwart);
+    $this->service->register($form, $this->jugendwart, answers($form), array_column($form->consents, 'key'), signaturePng(), by: $this->jugendwart);
+
+    // Wrong addresses are refused; without Betreuer and address there is nobody to send to
+    Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form])
+        ->set('sendTo', 'kein-mail')->call('sendList')->assertHasErrors('sendTo')
+        ->set('sendToHelpers', false)->set('sendTo', '')->call('sendList')->assertHasErrors('sendTo')
+        ->set('sendToHelpers', true)->set('sendTo', 'Jugendamt@Example.com; ')->call('sendList')->assertHasNoErrors()
+        ->assertSee('Teilnehmerliste verschickt an 2 Empfänger')->assertSee('Zuletzt verschickt');
+
+    Notification::assertSentTo($this->lena, ParticipantListNotification::class, function ($n) {
+        $mail = $n->toMail($this->lena);
+
+        return str_starts_with($mail->rawAttachments[0]['data'], '%PDF') && str_ends_with($mail->rawAttachments[0]['name'], '.pdf')
+            && $mail->subject === 'Teilnehmerliste: Jahresabschlussfahrt';
+    });
+    Notification::assertSentOnDemand(ParticipantListNotification::class, fn ($n, $channels, $notifiable) => $notifiable->routes['mail'] === 'jugendamt@example.com');
+    expect(ListSend::sole())->sent_by->toBe($this->jugendwart->id)->participants->toBe(1)
+        ->recipients->toBe(['Lena Leiter <'.$this->lena->email.'>', 'jugendamt@example.com'])
+        ->and(in_array(ParticipantListNotification::class, LogSentMail::SENSITIVE, true))->toBeTrue()
+        ->and(DB::table('activity_logs')->where('subject_label', 'like', '%Teilnehmerliste an%')->exists())->toBeTrue();
+
+    // The PDF holds the released fields only
+    $html = view('anmeldungen::pdf.participants', ['form' => $form, 'fields' => $form->helperFields(), 'registrations' => $this->service->participants($form), 'helpers' => $form->helpers])->render();
+    expect($html)->toContain('Jana Jugendwart')->toContain('Betreuer:')->toContain('Lena Leiter')->not->toContain('Erdnussallergie');
+
+    // Only organisers send; too many addresses are refused
+    Livewire::actingAs($this->lena)->test(FormView::class, ['form' => $form])->call('sendList')->assertForbidden();
+    expect(fn () => $this->service->sendList($form, $this->jugendwart, false, implode(',', array_map(fn ($i) => "a$i@example.com", range(1, 11)))))
+        ->toThrow(ValidationException::class);
+});
+
+test('files at the Anmeldung: Betreuer always, participants and their parents only when released', function () {
+    $form = fahrt(['member_signature' => false, 'helper_ids' => [$this->lena->id]]);
+    $this->service->open($form, $this->jugendwart);
+
+    Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form])
+        ->set('upload', UploadedFile::fake()->createWithContent('programm.exe', 'MZ'))->call('uploadFile')->assertHasErrors('upload')
+        ->set('upload', UploadedFile::fake()->createWithContent('Infomappe.pdf', "%PDF-1.4\n%%EOF"))->call('uploadFile')->assertHasNoErrors()
+        ->assertSee('„Infomappe.pdf“ hinzugefügt')->assertSee('nur für Betreuer');
+    $file = FormFile::sole();
+    expect($file->for_participants)->toBeFalse()->and(DB::table('an_files')->value('data'))->toBe(base64_encode("%PDF-1.4\n%%EOF"));
+
+    $this->actingAs($this->lena)->get(route('anmeldungen.file', $file->id))->assertOk();
+    $this->actingAs($this->jugendwart)->get(route('anmeldungen.file', $file->id))->assertOk();
+
+    // Paul is registered by his mother; the file is only for Betreuer so far
+    $this->service->register($form, $this->paul, answers($form), array_column($form->consents, 'key'), signaturePng(), guardian: $this->mum);
+    Auth::guard('guardian')->login($this->mum);
+    $this->get(route('anmeldungen.parent-file', $file->id))->assertNotFound();
+    Auth::guard('guardian')->logout();
+
+    Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form])->call('toggleFileForParticipants', $file->id);
+    expect($file->fresh()->for_participants)->toBeTrue();
+
+    Auth::guard('guardian')->login($this->mum);
+    $this->get(route('anmeldungen.parent-file', $file->id))->assertOk();
+    Livewire::test(ParentForms::class, ['childId' => $this->paul->id])->assertSee('Unterlagen')->assertSee('Infomappe.pdf');
+    Auth::guard('guardian')->logout();
+
+    // Someone of the audience who isn't registered still doesn't get it
+    $this->actingAs($this->other)->get(route('anmeldungen.file', $file->id))->assertForbidden();
+
+    Livewire::actingAs($this->lena)->test(FormView::class, ['form' => $form])->call('deleteFile', $file->id)->assertForbidden();
+    Livewire::actingAs($this->jugendwart)->test(FormView::class, ['form' => $form])->call('deleteFile', $file->id);
+    expect(FormFile::count())->toBe(0);
 });
