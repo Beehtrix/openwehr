@@ -65,6 +65,7 @@ class User extends Authenticatable implements FilamentUser
             'is_active' => 'boolean',
             'last_login_at' => 'datetime',
             'avatar_updated_at' => 'datetime',
+            'app_installed_at' => 'datetime',
             'birth_date' => 'date',
             'show_birthday' => 'boolean',
             'joined_at' => 'date',
