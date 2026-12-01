@@ -81,6 +81,103 @@ jobs:
           DB_USERNAME: openwehr
           DB_PASSWORD: secret
 
+  # Production instances run a pinned release and often skip versions when they update. This job
+  # installs an older release with its own code, seeds it with the demo data, then migrates it with
+  # this commit (as the container does on start) and runs the smoke tests in tests/Upgrade.
+  upgrade:
+    name: Upgrade Test (${{ matrix.from }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # latest = the newest release tag; the fixed tags are older starting points (the oldest
+        # update path the HANDBUCH promises, section "Updates einspielen")
+        from: [latest, v0.9.6.5, v0.9.0]
+
+    services:
+      postgres:
+        image: postgres:18
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+        env:
+          POSTGRES_DB: openwehr_test
+          POSTGRES_USER: openwehr
+          POSTGRES_PASSWORD: secret
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 5432
+      DB_DATABASE: openwehr_test
+      DB_USERNAME: openwehr
+      DB_PASSWORD: secret
+      COMPOSER_NO_AUDIT: 1
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Setup PHP 8.5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: pdo_pgsql, intl, mbstring, openssl, bcmath, gd, exif
+          coverage: none
+
+      # One key for old and new code, so encrypted columns written by the old release stay readable
+      - name: Pick Release and App Key
+        run: |
+          from="${{ matrix.from }}"
+          if [ "$from" = latest ]; then
+            from=$(git tag -l 'v*' --sort=-v:refname | head -n 1)
+          fi
+          git rev-parse -q --verify "refs/tags/$from" >/dev/null || { echo "::error title=Upgrade::Tag $from not found."; exit 1; }
+          echo "FROM_TAG=$from" >> "$GITHUB_ENV"
+          echo "APP_KEY=base64:$(openssl rand -base64 32)" >> "$GITHUB_ENV"
+          echo "Upgrading from $from to $(git rev-parse --short HEAD)"
+
+      - name: Install the Old Release
+        run: |
+          git worktree add "$RUNNER_TEMP/old" "$FROM_TAG"
+          cd "$RUNNER_TEMP/old"
+          composer install --no-interaction --prefer-dist
+          cp .env.example .env
+
+      # Like a production container of that release: migrate on start, then data in it
+      - name: Migrate and Seed with the Old Release
+        working-directory: ${{ runner.temp }}/old
+        run: |
+          APP_ENV=production php artisan migrate --force
+          APP_ENV=production php artisan db:seed --force
+
+      - name: Install this Commit
+        run: |
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+          cp .env.example .env
+
+      - name: Migrate with this Commit
+        run: |
+          APP_ENV=production php artisan migrate --force
+          # A second container start must find nothing left to do
+          APP_ENV=production php artisan migrate --force | tee migrate-again.txt
+          grep -q "Nothing to migrate" migrate-again.txt
+
+      - name: Smoke Tests on the Upgraded Database
+        run: ./vendor/bin/pest tests/Upgrade
+        env:
+          OPENWEHR_UPGRADE_TEST: 1
+
   security:
     name: Security Checks
     runs-on: ubuntu-latest
@@ -152,7 +249,7 @@ jobs:
   build-and-push:
     name: Build & Push Docker Image
     runs-on: ubuntu-latest
-    needs: [test, security]
+    needs: [test, upgrade, security]
     if: github.event_name == 'push'
     permissions:
       contents: read

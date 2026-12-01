@@ -943,6 +943,8 @@ Neue Versionen erscheinen unter [Releases](https://github.com/roberteinsle/openw
 2. Bei der App den **Tag** auf die neue Version setzen (z. B. `v0.8.2`), **Save**, dann **Redeploy**.
 3. Datenbank-Änderungen laufen beim Start automatisch. Die Version steht im Admin-Bereich oben klein hinter dem Titel.
 
+Versionen überspringen ist in Ordnung: Vor jeder neuen Version prüft die CI automatisch das Update von der letzten Version sowie von V.0.9.6.5 und V.0.9.0 mit Beispieldaten (Datenbank-Änderungen, Startseite, Admin-Bereich, alle Module). Wer noch eine ältere Version betreibt, aktualisiert am besten zuerst auf V.0.9.0 und von dort auf die neueste.
+
 **Wie oft?** Mindestens **monatlich**, und sofort, wenn ein Release als **Sicherheitsupdate** gekennzeichnet ist. Wer „Watch → Custom → Releases“ beim Repository einschaltet, bekommt jede neue Version per Mail.
 
 Zurück auf die vorige Version geht genauso über den alten Tag. Die Datenbank wird dabei nicht zurückgedreht; macht ein Update Probleme, das Backup aus Schritt 1 einspielen – wie das geht, steht unter [Aus dem Backup wiederherstellen](#10-aus-dem-backup-wiederherstellen).
