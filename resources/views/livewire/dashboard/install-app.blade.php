@@ -1,8 +1,8 @@
 {{-- Install assistant (#56): shown by resources/js/push.js only where it applies – in the browser until the app is installed, in the installed app until push is on --}}
 <div x-data="installAssistant(@js($publicKey), @js($installed))" x-show="mode" x-cloak data-install-app
      class="relative rounded-2xl border border-fw-navy/20 bg-white p-4 pr-10 shadow-sm">
-    <button type="button" @click="hide()" class="absolute right-3 top-3 text-gray-400 hover:text-gray-600" title="Ausblenden">
-        <span class="sr-only">Ausblenden</span>
+    <button type="button" @click="hide()" class="absolute right-3 top-3 text-gray-400 hover:text-gray-600" title="Schließen">
+        <span class="sr-only">Schließen</span>
         <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
 
@@ -54,7 +54,7 @@
                 <p class="text-gray-600">Neue Termine, Mitteilungen und Antworten kommen dann als Nachricht auf dieses Gerät – auch wenn die App geschlossen ist.</p>
                 <div class="mt-3 flex items-center gap-3">
                     <button type="button" @click="enablePush()" :disabled="busy" class="rounded-lg bg-fw-navy px-4 py-2 font-semibold text-white disabled:opacity-50">Einschalten</button>
-                    <button type="button" @click="hide()" class="text-gray-500 underline">Später</button>
+                    <button type="button" @click="hide()" class="text-gray-500 underline">Nicht jetzt</button>
                 </div>
                 <p x-show="denied" class="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">Benachrichtigungen sind blockiert. Erlaube sie in den Einstellungen des Geräts für openwehr und schalte sie dann im Profil ein.</p>
                 @error('push')<p class="mt-2 text-xs text-red-600">{{ $message }}</p>@enderror
