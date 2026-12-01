@@ -6,6 +6,8 @@ use Tests\TestCase;
 
 uses(TestCase::class, RefreshDatabase::class)->in('Feature');
 uses(TestCase::class)->in('Unit');
+// Smoke tests against an upgraded database: no RefreshDatabase, see tests/Upgrade
+uses(TestCase::class)->in('Upgrade');
 
 // Outbound requests to typed-in addresses resolve to a public test address (no DNS in tests)
 uses()->beforeEach(fn () => SafeUrl::resolveUsing(fn (string $host) => in_array($host, ['localhost', 'intern.example.com'], true) ? ['127.0.0.1'] : ['93.184.216.34']))->in('Feature');
