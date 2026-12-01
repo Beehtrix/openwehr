@@ -16,6 +16,7 @@ use App\Services\MagicLinkService;
 use App\Services\OrganizationSettings;
 use App\Support\DisplayToken;
 use App\Support\HoursCsv;
+use App\Support\QrCode;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 
@@ -69,6 +70,13 @@ Route::middleware(['auth', 'active'])->group(function () {
             'Content-Type' => 'text/csv; charset=utf-8', 'Content-Disposition' => 'attachment; filename="Stunden-'.$year.'.csv"',
         ]);
     })->name('hours.csv');
+    // A4 poster for the station: QR code to the login and the steps to switch push on (Admin → Kameraden → Push-Erreichbarkeit)
+    Route::get('/admin/push-aushang', function (OrganizationSettings $org) {
+        abort_unless(auth()->user()?->is_admin, 403);
+        $url = route('auth.magic-link.form');
+
+        return view('pages.push-poster', ['org' => $org->name(), 'url' => $url, 'qr' => QrCode::dataUri($url, 480, 8)]);
+    })->name('push.poster');
     // After the first login: the steps that make the app useful
     Route::get('/willkommen', fn () => view('pages.welcome'))->name('welcome');
     // The Bestand across modules: one search and scan field (barcode, QR, RFID, NFC) and the Ersatzbeschaffung
