@@ -85,7 +85,7 @@ class Announcement extends Model
     public function audienceLabel(): ?string
     {
         $names = [...$this->groups->pluck('name')->all(), ...$this->functions->pluck('name')->all(), ...$this->invitees->pluck('name')->all(),
-            ...$this->parentGroups->map(fn (Group $g) => 'Eltern '.$g->name)->all()];
+            ...$this->parentGroups->pluck('name')->map(fn ($name) => 'Eltern '.$name)->all()];
 
         return $names === [] ? null : implode(', ', $names);
     }
