@@ -24,7 +24,6 @@ use Modules\Mitteilungen\src\Notifications\AnnouncementNotification;
 use Modules\Mitteilungen\src\Notifications\ParentAnnouncementNotification;
 use Modules\Mitteilungen\src\Services\AnnouncementService;
 use Modules\Uebungsdienste\src\Livewire\ServiceForm;
-use Modules\Uebungsdienste\src\Models\Service;
 use Modules\Uebungsdienste\src\Services\ServicePlan;
 
 beforeEach(function () {
