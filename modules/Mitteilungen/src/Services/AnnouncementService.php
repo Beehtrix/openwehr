@@ -2,15 +2,18 @@
 
 namespace Modules\Mitteilungen\src\Services;
 
-use App\Models\MemberFunction;
+use App\Models\Guardian;
 use App\Models\User;
+use App\Support\Audience;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Modules\Mitteilungen\src\Models\Announcement;
 use Modules\Mitteilungen\src\Models\AnnouncementFile;
 use Modules\Mitteilungen\src\Notifications\AnnouncementNotification;
+use Modules\Mitteilungen\src\Notifications\ParentAnnouncementNotification;
 use Throwable;
 
 class AnnouncementService
@@ -20,8 +23,10 @@ class AnnouncementService
      * @param  int[]  $groupIds  audience by Abteilung; with $functionIds empty = everyone
      * @param  int[]  $functionIds  audience by Funktion
      * @param  list<UploadedFile>  $files  attachments to add
+     * @param  int[]  $userIds  Kameraden picked by name
+     * @param  int[]  $parentGroupIds  "Eltern der Abteilung"
      */
-    public function save(?Announcement $announcement, array $data, array $groupIds, User $by, bool $mail = false, bool $push = false, array $functionIds = [], array $files = []): Announcement
+    public function save(?Announcement $announcement, array $data, array $groupIds, User $by, bool $mail = false, bool $push = false, array $functionIds = [], array $files = [], array $userIds = [], array $parentGroupIds = []): Announcement
     {
         foreach ($files as $file) {
             if (! in_array(mb_strtolower($file->getClientOriginalExtension()), AnnouncementFile::EXTENSIONS, true) || $file->getSize() > AnnouncementFile::MAX_KB * 1024) {
@@ -29,16 +34,18 @@ class AnnouncementService
             }
         }
 
-        $announcement = DB::transaction(function () use ($announcement, $data, $groupIds, $functionIds, $by, $files) {
+        $announcement = DB::transaction(function () use ($announcement, $data, $groupIds, $functionIds, $userIds, $parentGroupIds, $by, $files) {
             $announcement ??= new Announcement(['created_by' => $by->id]);
             // The Wachen-Monitor hangs openly in the station: Mitteilungen for everyone or for Abteilungen
-            // (shown under their name) go there, never ones for Funktionen
-            if ($functionIds !== []) {
+            // (shown under their name) go there, never ones for Funktionen, single Kameraden or parents
+            if ($functionIds !== [] || $userIds !== [] || $parentGroupIds !== []) {
                 $data['on_monitor'] = false;
             }
             $announcement->fill($data)->save();
             $announcement->groups()->sync($groupIds);
             $announcement->functions()->sync($functionIds);
+            $announcement->invitees()->sync($userIds);
+            $announcement->parentGroups()->sync($parentGroupIds);
             foreach ($files as $file) {
                 $announcement->files()->create(['filename' => mb_substr($file->getClientOriginalName(), 0, 200), 'mime' => $file->getMimeType() ?: 'application/octet-stream',
                     'size' => $file->getSize(), 'data' => base64_encode((string) file_get_contents($file->getRealPath()))]);
@@ -52,22 +59,46 @@ class AnnouncementService
         } elseif ($push) {
             $this->mail($announcement, ['database']);
         }
+        // Parents have no bell or push: they get it by mail whenever the Kameraden are told
+        if ($mail || $push) {
+            $this->mailParents($announcement);
+        }
 
         return $announcement;
+    }
+
+    /**
+     * "Eltern der Abteilung": one guardian row per parent address. They are no Kameraden: not in recipients(),
+     * read statistics or reminders.
+     *
+     * @return Collection<int, Guardian>
+     */
+    public function parentRecipients(Announcement $announcement): Collection
+    {
+        return Audience::parents($announcement->parentGroups()->pluck('groups.id'));
+    }
+
+    /** Mails the parents; a mail problem is logged, not thrown */
+    public function mailParents(Announcement $announcement): int
+    {
+        $sent = 0;
+        $this->parentRecipients($announcement)->each(function (Guardian $guardian) use ($announcement, &$sent) {
+            try {
+                $guardian->notify(new ParentAnnouncementNotification($announcement));
+                $sent++;
+            } catch (Throwable $e) {
+                report($e);
+            }
+        });
+
+        return $sent;
     }
 
     /** Everyone it is meant for and who may open the Mitteilungen, so links don't end in "kein Zugriff" */
     public function recipients(Announcement $announcement): EloquentCollection
     {
-        $groupIds = $announcement->groups()->pluck('groups.id');
-        $functionIds = MemberFunction::idsWithChildren($announcement->functions()->pluck('member_functions.id')->all());
-        $everyone = $groupIds->isEmpty() && $functionIds === [];
-
-        return User::active()
-            ->when(! $everyone, fn ($q) => $q->where(fn ($w) => $w
-                ->whereHas('groups', fn ($g) => $g->whereIn('groups.id', $groupIds))
-                ->orWhereHas('functions', fn ($f) => $f->whereIn('member_functions.id', $functionIds))))
-            ->orderBy('name')->get()->filter(fn (User $user) => $user->canUseModule('mitteilungen'))->values();
+        return Audience::users('mitteilungen', $announcement->groups()->pluck('groups.id'), $announcement->functions()->pluck('member_functions.id'),
+            $announcement->invitees()->pluck('users.id'), parentsSet: $announcement->parentGroups()->exists());
     }
 
     /**

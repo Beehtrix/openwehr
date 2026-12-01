@@ -31,7 +31,7 @@
                                     @if($a->files->isNotEmpty())<span class="rounded bg-gray-100 px-1.5 py-0.5 text-gray-700">📎 {{ $a->files->count() }}</span>@endif
                                     <span class="text-gray-500">
                                         {{ $a->periodLabel() }}
-                                        · {{ $a->groups->isEmpty() && $a->functions->isEmpty() ? 'alle Kameraden' : $a->groups->pluck('name')->merge($a->functions->pluck('name'))->implode(', ') }}
+                                        · {{ $a->audienceLabel() ?? 'alle Kameraden' }}
                                         · {{ $a->author?->name ?? 'Wehrführung' }}
                                         @if($a->archived_at) · archiviert am {{ $a->archived_at->setTimezone('Europe/Berlin')->format('d.m.Y') }}@elseif($a->isArchived()) · Zeitraum vorbei @endif
                                     </span>

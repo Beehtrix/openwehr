@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\DashboardRegistry;
 use App\Services\ModuleRegistry;
 use App\Services\MonitorRegistry;
+use App\Services\ParentRegistry;
 use App\Services\SearchRegistry;
 use App\Support\ModuleNav;
 use Illuminate\Support\Facades\DB;
@@ -15,6 +16,7 @@ use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
 use Modules\Mitteilungen\src\Livewire\Editor;
 use Modules\Mitteilungen\src\Livewire\Manage;
+use Modules\Mitteilungen\src\Livewire\ParentAnnouncements;
 use Modules\Mitteilungen\src\Models\Announcement;
 use Modules\Mitteilungen\src\Services\AnnouncementService;
 use Modules\Mitteilungen\src\Support\MonitorPanel;
@@ -43,6 +45,11 @@ class MitteilungenServiceProvider extends ServiceProvider
 
         Livewire::component('mitteilungen.manage', Manage::class);
         Livewire::component('mitteilungen.editor', Editor::class);
+        Livewire::component('mitteilungen.parent-announcements', ParentAnnouncements::class);
+
+        // Eltern-Bereich: Mitteilungen for "Eltern der Abteilung", only while there are some for the child's Abteilungen
+        app(ParentRegistry::class)->section('mitteilungen', 'Mitteilungen', 'mitteilungen.parent-announcements', order: 5,
+            visible: fn (User $child) => Announcement::current()->forParentsOf($child)->exists());
 
         app(MonitorRegistry::class)->register('mitteilungen.aktuell', 'mitteilungen', 'Mitteilungen',
             fn (array $options) => MonitorPanel::render($options),

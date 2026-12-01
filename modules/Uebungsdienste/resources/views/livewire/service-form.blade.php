@@ -65,6 +65,12 @@
                     </div>
                 </details>
             @endif
+            <details class="text-sm text-gray-700" @if($userIds !== []) open @endif><summary class="cursor-pointer text-gray-600">Einzelne Kameraden (z. B. Wettkampfgruppe)</summary>
+                <select multiple size="6" wire:model="userIds" class="mt-1 {{ $input }}">
+                    @foreach($people as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
+                </select>
+                <p class="mt-1 text-xs text-gray-500">Mehrere mit Strg/Cmd.</p>
+            </details>
         </div>
 
         <label class="block text-sm font-medium text-gray-700">Ausführend <span class="font-normal text-gray-500">(optional, z. B. Vorstand, Wehrführung, Jugendwart – steht im Dienstplan)</span>

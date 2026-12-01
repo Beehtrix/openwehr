@@ -3,6 +3,8 @@
 namespace Modules\Anmeldungen\src\Livewire;
 
 use App\Models\Group;
+use App\Models\MemberFunction;
+use App\Models\User;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
@@ -29,6 +31,12 @@ class FormEditor extends Component
 
     /** @var list<string> */
     public array $groupIds = [];
+
+    /** @var list<string> Funktionen of the audience (with sub-functions) */
+    public array $functionIds = [];
+
+    /** @var list<string> Kameraden picked by name */
+    public array $userIds = [];
 
     /** @var list<array{key: ?string, label: string, type: string, required: bool, health: bool, options: string, help: string}> */
     public array $fields = [];
@@ -59,7 +67,8 @@ class FormEditor extends Component
                 'title' => $form->title, 'description' => (string) $form->description, 'location' => (string) $form->location,
                 'startsOn' => (string) $form->starts_on?->toDateString(), 'endsOn' => (string) $form->ends_on?->toDateString(),
                 'deadline' => (string) $form->deadline?->copy()->setTimezone('Europe/Berlin')->format('Y-m-d\TH:i'),
-                'groupIds' => array_map('strval', $form->group_ids), 'requireSignature' => $form->require_signature,
+                'groupIds' => array_map('strval', $form->group_ids), 'functionIds' => array_map('strval', $form->function_ids ?? []),
+                'userIds' => array_map('strval', $form->user_ids ?? []), 'requireSignature' => $form->require_signature,
                 'guardianRequired' => $form->guardian_required, 'memberSignature' => $form->member_signature,
                 'maxParticipants' => (string) ($form->max_participants ?? ''), 'purgeDays' => (string) $form->purge_days,
             ]);
@@ -115,6 +124,7 @@ class FormEditor extends Component
             $form = $service->save([
                 'title' => $this->title, 'description' => $this->description, 'location' => $this->location,
                 'starts_on' => $this->startsOn, 'ends_on' => $this->endsOn, 'deadline' => $this->deadline, 'group_ids' => $this->groupIds,
+                'function_ids' => $this->functionIds, 'user_ids' => $this->userIds,
                 'fields' => $this->fields, 'consents' => $this->consents, 'require_signature' => $this->requireSignature,
                 'guardian_required' => $this->guardianRequired, 'member_signature' => $this->memberSignature,
                 'max_participants' => $this->maxParticipants, 'purge_days' => $this->purgeDays,
@@ -131,6 +141,8 @@ class FormEditor extends Component
     {
         return view('anmeldungen::livewire.form-editor', [
             'groups' => Group::orderBy('sort_order')->orderBy('name')->pluck('name', 'id'),
+            'functions' => MemberFunction::with('parent')->orderBy('sort_order')->orderBy('name')->get()->mapWithKeys(fn (MemberFunction $f) => [$f->id => $f->fullLabel()])->sort(),
+            'people' => User::active()->orderBy('name')->pluck('name', 'id'),
         ])->layout('components.layouts.app', ['title' => $this->editingId ? 'Anmeldung bearbeiten' : 'Neue Anmeldung']);
     }
 }
