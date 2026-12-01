@@ -2,10 +2,10 @@
 
 namespace Modules\Anmeldungen\src\Livewire;
 
-use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 use Modules\Anmeldungen\src\Models\Form;
 use Modules\Anmeldungen\src\Models\FormFile;
@@ -28,8 +28,8 @@ class FormView extends Component
 
     public ?string $flash = null;
 
-    /** @var UploadedFile|null file to add (Infomappe …) */
-    public $upload = null;
+    /** File to add (Infomappe …) */
+    public ?TemporaryUploadedFile $upload = null;
 
     public bool $uploadForParticipants = false;
 
