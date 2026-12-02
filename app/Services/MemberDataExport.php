@@ -67,7 +67,7 @@ class MemberDataExport
              FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey)
              WHERE c.contype = 'f' AND c.confrelid = 'users'::regclass AND c.conrelid <> 'users'::regclass
              ORDER BY 1, 2"
-        ))->map(fn ($r) => ['table' => $r->tbl, 'column' => $r->col]);
+        ))->map(fn ($r) => ['table' => (string) $r->tbl, 'column' => (string) $r->col]);
 
         // Not linked by a foreign key
         if (! $refs->contains(fn ($r) => $r['table'] === 'sessions')) {
