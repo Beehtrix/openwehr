@@ -44,7 +44,8 @@ test('the steps tick themselves and the widget disappears once all required ones
     MailLog::create(['sent_at' => now(), 'to' => 'hanna@example.com', 'subject' => 'Willkommen']);
     Group::create(['name' => 'Einsatzabteilung']);
     MemberFunction::create(['name' => 'Wehrführer']);
-    Module::where('key', 'kalender')->update(['is_active' => true]);
+    $module = Module::firstOrCreate(['key' => 'kalender'], ['is_active' => false, 'auto_assign' => false]);
+    $module->update(['is_active' => ! $module->is_active]);
     Cache::forget('modules_active_keys');
     User::factory()->create(['name' => 'Hanna Hydrant'])->forceFill(['last_login_at' => now()])->save();
 

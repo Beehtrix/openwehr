@@ -9,10 +9,12 @@ use App\Filament\Pages\OrganizationSettingsPage;
 use App\Filament\Resources\GroupResource;
 use App\Filament\Resources\MemberFunctionResource;
 use App\Filament\Resources\UserResource;
+use App\Models\ActivityLog;
 use App\Models\Group;
 use App\Models\MailLog;
 use App\Models\MemberFunction;
 use App\Models\Module;
+use App\Models\ModuleUser;
 use App\Models\Setting;
 use App\Models\User;
 
@@ -42,8 +44,11 @@ class SetupChecklist
                 Group::query()->exists(), GroupResource::getUrl('index')),
             $this->step('functions', 'Funktionen anlegen', 'Mindestens eine Funktion, z. B. „Wehrführer“ oder „Vorstand“.',
                 MemberFunction::query()->exists(), MemberFunctionResource::getUrl('index')),
-            $this->step('modules', 'Module einschalten', 'Mindestens ein Modul einschalten und den Kameraden freigeben.',
-                Module::query()->where('is_active', true)->exists(), ManageModules::getUrl()),
+            // Some modules are on from the start, so "one active module" says nothing: done once an admin
+            // switched a module on or off, or gave a Kamerad access
+            $this->step('modules', 'Module auswählen', 'Die gewünschten Module einschalten (Fahrzeugbuchung und Mitteilungen sind von Anfang an an) und freigeben; erledigt, sobald dort etwas umgestellt wurde.',
+                ActivityLog::query()->where('subject_type', Module::class)->where('event', 'updated')->whereNotNull('user_id')->exists()
+                    || ModuleUser::query()->exists(), ManageModules::getUrl()),
             $this->step('invite', 'Kameraden einladen', 'Erledigt, sobald sich der erste Kamerad ohne Admin-Recht angemeldet hat.',
                 User::query()->where('is_admin', false)->whereNotNull('last_login_at')->exists(), UserResource::getUrl('index')),
             $this->step('backup', 'Backup melden', 'Das nächtliche Backup meldet sich über den Backup-Webhook (Admin → Analyse).',
