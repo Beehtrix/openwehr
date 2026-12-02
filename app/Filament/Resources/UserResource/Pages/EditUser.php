@@ -5,12 +5,14 @@ namespace App\Filament\Resources\UserResource\Pages;
 use App\Filament\Resources\UserResource;
 use App\Models\User;
 use App\Services\DeviceSessions;
+use App\Services\MemberDataExport;
 use App\Services\ParentAccess;
 use App\Services\ParentOnlyAccount;
 use Filament\Actions;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Arr;
+use Illuminate\Validation\ValidationException;
 
 class EditUser extends EditRecord
 {
@@ -48,6 +50,34 @@ class EditUser extends EditRecord
                     Notification::make()->title('Sitzungen beendet')
                         ->body($record->name.' ist auf allen Geräten abgemeldet ('.$ended.' '.($ended === 1 ? 'Sitzung' : 'Sitzungen').').')
                         ->success()->send();
+                }),
+            // Datenauskunft (Art. 15 DSGVO): everything stored about the Kamerad as ZIP of CSV files
+            Actions\Action::make('data_export')
+                ->label('Datenauskunft')
+                ->icon('heroicon-o-document-arrow-down')
+                ->color('gray')
+                ->requiresConfirmation()
+                ->modalHeading('Datenauskunft erstellen?')
+                ->modalDescription(fn (User $record) => 'Erstellt eine ZIP-Datei mit allem, was openwehr über '.$record->name.' speichert (Auskunft nach Art. 15 DSGVO), auch eigene Gesundheitsdaten aus Verbandbuch, Expositionen und Anmeldungen. Gib sie nur an '.$record->name.' selbst weiter. Die Auskunft wird im Log vermerkt.')
+                ->modalSubmitActionLabel('Herunterladen')
+                ->action(function (User $record) {
+                    $by = auth()->user();
+                    abort_unless($by instanceof User && $by->is_admin, 403);
+                    $export = app(MemberDataExport::class);
+                    try {
+                        $path = $export->zip($record, $by);
+                    } catch (ValidationException $e) {
+                        Notification::make()->title('Datenauskunft nicht möglich')->body(collect($e->errors())->flatten()->first())->danger()->send();
+
+                        return null;
+                    }
+
+                    $bytes = (string) file_get_contents($path);
+                    unlink($path);
+
+                    return response()->streamDownload(function () use ($bytes) {
+                        echo $bytes;
+                    }, $export->filename($record), ['Content-Type' => 'application/zip']);
                 }),
             // An account made only so a parent can sign in: becomes the Eltern-Login with the same address
             Actions\Action::make('parent_only')

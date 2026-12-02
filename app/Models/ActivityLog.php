@@ -29,6 +29,7 @@ class ActivityLog extends Model
         'logout_others' => 'Auf anderen Geräten abgemeldet',
         'logout_all' => 'Alle Sitzungen beendet',
         'push_reminder' => 'An Push erinnert',
+        'data_export' => 'Datenauskunft erstellt',
         'impersonate' => 'Als Kamerad angesehen',
         'mail' => 'E-Mail',
     ];
