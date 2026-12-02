@@ -8,6 +8,7 @@ use App\Services\MemberDataExport;
 use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -63,12 +64,15 @@ test('the admin downloads the Datenauskunft of a Kamerad and it is logged', func
 
 test('the export holds the master data, every linked table and an overview, without secrets', function () {
     $this->hanna->forceFill(['remember_token' => 'geheimes-remember-token'])->save();
+    DB::table('sessions')->insert(['id' => 'live-session-id-of-hanna', 'user_id' => $this->hanna->id, 'ip_address' => '192.0.2.10',
+        'user_agent' => 'Safari auf iPhone', 'payload' => 'serialized', 'last_activity' => now()->timestamp]);
 
     $files = exportFiles($this->hanna, $this->admin);
 
     expect($files)->toHaveKeys(['LIESMICH.txt', 'uebersicht.csv', 'kamerad.csv', 'vb_entries__injured_user_id.csv'])
         ->and($files['kamerad.csv'])->toStartWith("\u{FEFF}")->toContain('hanna@example.com')->toContain('Hanna Hydrant')
         ->not->toContain('geheimes-remember-token')
+        ->and($files['sessions__user_id.csv'])->toContain('Safari auf iPhone')->not->toContain('live-session-id-of-hanna')->not->toContain('serialized')
         ->and($files['uebersicht.csv'])->toContain('Verbandbuch;vb_entries;injured_user_id;1;vb_entries__injured_user_id.csv')
         ->and($files['LIESMICH.txt'])->toContain('Art. 15 DSGVO')->toContain('Anna Admin');
 });
